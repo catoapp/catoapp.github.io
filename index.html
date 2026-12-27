@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cato: make a whole song, free</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Cato is a free music studio. Add a beat, record your vocals, tune them, master the song and export it. Works in your browser, on Windows, Mac and Android.">
+<meta name="theme-color" content="#f2693c">
+<meta property="og:title" content="Cato: make a whole song, free">
+<meta property="og:description" content="Add a beat, record, tune, master, export. No account.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://catoapp.github.io/share.png">
+<meta property="og:url" content="https://catoapp.github.io/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<style>
+@font-face{font-family:Archivo;src:url(fonts/archivo-latin-standard-normal.woff2);font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+@font-face{font-family:Geist;src:url(fonts/geist-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
+:root{--or:#f2693c;--ink:#0d0d0e;--pa:#f7f5f2;--go:#e8b84f}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--pa);color:var(--ink);font:18px/1.5 Geist,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+h1,h2,h3,.d{font-family:Archivo,sans-serif;font-weight:900;font-stretch:112%;letter-spacing:-.035em;line-height:.95;margin:0;text-wrap:balance}
+a{color:inherit}.w{max-width:1120px;margin:auto;padding:0 24px}
+header{background:var(--or)}header .w{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:end;padding-top:calc(26px + env(safe-area-inset-top))}
+#inapp{background:var(--ink);color:var(--pa)}#inapp .w{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;padding-top:16px;padding-bottom:18px}#inapp p{margin:0;flex:1 1 280px;font-size:16.5px}#inapp .b{border:0;background:var(--go);color:var(--ink);padding:12px 20px;font-size:16.5px;cursor:pointer}#inapp[hidden]{display:none}
+nav{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:16px;font-weight:600}nav .l{display:flex;align-items:center;gap:12px;font-size:30px;text-decoration:none}nav svg{width:40px;height:40px}nav a:not(.l){text-underline-offset:4px;padding:10px 0}
+.hero{padding:36px 0 72px}h1{font-size:clamp(52px,8.4vw,104px)}.hero p{font-size:21px;max-width:30em;margin:26px 0 28px}
+.b{display:inline-block;padding:18px 28px;border-radius:14px;background:var(--ink);color:var(--pa);font:650 19px Geist,sans-serif;text-decoration:none}.b:hover{background:#2a2a2e}.b:focus-visible,summary:focus-visible,nav a:focus-visible{outline:3px solid var(--go);outline-offset:3px}
+.b.o{background:none;color:var(--ink);box-shadow:inset 0 0 0 2.5px var(--ink)}.b.o:hover{background:#0d0d0e14}.r{display:flex;flex-wrap:wrap;gap:12px}
+.ph{display:block;width:100%;height:auto;border-radius:34px;box-shadow:0 0 0 10px var(--ink)}header .ph{max-width:360px;margin:0 auto;border-radius:34px 34px 0 0;object-fit:cover;object-position:top;height:560px}
+section{padding:84px 0}h2{font-size:clamp(38px,5.6vw,66px)}
+.st{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center;margin-top:72px}.st:nth-of-type(even)>div:first-child{order:2}.st .ph{max-width:300px;margin:auto}.st h3{font-size:clamp(30px,3.6vw,44px)}.st p{font-size:20px;max-width:26em}
+#get{background:var(--ink);color:var(--pa)}.g{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-top:44px}.c{background:#1b1b1e;border-radius:22px;padding:28px}.c.me{background:var(--go);color:var(--ink)}.c h3{font-size:30px}.c p{margin:12px 0 20px}.c .b{background:var(--pa);color:var(--ink)}.c .b:hover{background:#fff}.c.me .b{background:var(--ink);color:var(--pa)}.c .b.o{background:none;color:var(--pa);box-shadow:inset 0 0 0 2px #77757a}
+details{margin-top:18px;border-top:1px solid #ffffff2e;padding-top:14px}.me details{border-color:#0d0d0e33}summary{cursor:pointer;font-weight:600}details p{margin:10px 0 0;font-size:16.5px}
+.q details{border-color:#0d0d0e26;padding:20px 0 6px;margin:0}.q summary{font-size:21px}.q details p{font-size:18px;max-width:38em}.q{margin-top:34px}
+footer{padding:40px 0 calc(40px + env(safe-area-inset-bottom));border-top:1px solid #0d0d0e22}footer .w{display:flex;flex-wrap:wrap;gap:10px 26px;font-size:16px}
+@media(max-width:800px){header .w,.st{grid-template-columns:1fr;gap:28px}.hero{padding:22px 0 20px}header .ph{height:400px;max-width:300px}.st:nth-of-type(even)>div:first-child{order:0}.st{margin-top:60px}.g{grid-template-columns:1fr}section{padding:60px 0}.b{padding:17px 24px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div id="inapp" hidden><div class="w"><p><b>Open this in your real browser.</b> <span id="where">This app’s</span> built-in browser can block the mic and lose your songs. Tap the menu (three dots) and choose the option to open in <span id="br">your browser</span>.</p><button class="b" id="cp">Copy link</button></div></div>
+<header><div class="w">
+<nav><a class="l d" href="#"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M399.18 438.55A232 232 0 0 1 283.84 486.32Q271.90 487.45 271.07 475.48L264.91 385.69Q264.09 373.72 275.99 372.29A118 118 0 0 0 324.09 352.37Q333.53 344.96 341.41 354.01L400.54 421.86Q408.42 430.90 399.18 438.55Z" fill="#0d0d0e"/><path d="M228.16 486.32A232 232 0 0 1 112.82 438.55Q103.58 430.90 111.46 421.86L170.59 354.01Q178.47 344.96 187.91 352.37A118 118 0 0 0 236.01 372.29Q247.91 373.72 247.09 385.69L240.93 475.48Q240.10 487.45 228.16 486.32Z" fill="#0d0d0e"/><path d="M73.45 399.18A232 232 0 0 1 25.68 283.84Q24.55 271.90 36.52 271.07L126.31 264.91Q138.28 264.09 139.71 275.99A118 118 0 0 0 159.63 324.09Q167.04 333.53 157.99 341.41L90.14 400.54Q81.10 408.42 73.45 399.18Z" fill="#0d0d0e"/><path d="M25.68 228.16A232 232 0 0 1 73.45 112.82Q81.10 103.58 90.14 111.46L157.99 170.59Q167.04 178.47 159.63 187.91A118 118 0 0 0 139.71 236.01Q138.28 247.91 126.31 247.09L36.52 240.93Q24.55 240.10 25.68 228.16Z" fill="#0d0d0e"/><path d="M112.82 73.45A232 232 0 0 1 228.16 25.68Q240.10 24.55 240.93 36.52L247.09 126.31Q247.91 138.28 236.01 139.71A118 118 0 0 0 187.91 159.63Q178.47 167.04 170.59 157.99L111.46 90.14Q103.58 81.10 112.82 73.45Z" fill="#0d0d0e"/><path d="M283.84 25.68A232 232 0 0 1 399.18 73.45Q408.42 81.10 400.54 90.14L341.41 157.99Q333.53 167.04 324.09 159.63A118 118 0 0 0 275.99 139.71Q264.09 138.28 264.91 126.31L271.07 36.52Q271.90 24.55 283.84 25.68Z" fill="#f7f5f2"/></svg>Cato</a><a href="#get">Download</a></nav>
+<div class="hero"><h1>Make a whole song. Free.</h1><p>Add a beat, record your vocals, tune them, master it and export. It works on the phone or computer you already have, with no account.</p>
+<div class="r"><a class="b" href="app/">Open Cato</a><a class="b o" id="mine" href="#get">Download the app</a></div></div>
+<img class="ph" src="img/record.webp" width="620" height="1062" alt="Recording a vocal in Cato, with the beat on the track above">
+</div></header>
+<main>
+<section><div class="w"><h2>From beat to finished song</h2>
+<div class="st"><div><h3>Add a beat</h3><p>Drop in your own file and Cato works out the speed. No beat? Start from trap, drill, phonk, boom bap, house or lo-fi, and change any hit you want.</p></div><img class="ph" loading="lazy" src="img/beat.webp" width="620" height="1062" alt="The drum grid"></div>
+<div class="st"><div><h3>Tune your voice</h3><p>One switch and one knob, from barely there to full effect. Cato can listen to your beat and find the key for you.</p></div><img class="ph" loading="lazy" src="img/autotune.webp" width="620" height="1062" alt="The autotune panel, with its knob at 100 percent"></div>
+<div class="st"><div><h3>Pick a sound</h3><p>Twenty vocal presets that are one tap each, and more than 80 effects underneath when you want to build your own.</p></div><img class="ph" loading="lazy" src="img/presets.webp" width="620" height="1062" alt="The list of vocal presets"></div>
+<div class="st"><div><h3>Master and export</h3><p>Cato listens to the whole song and balances it. Compare before and after, then save an MP3, a WAV or separate tracks.</p></div><img class="ph" loading="lazy" src="img/master.webp" width="620" height="1062" alt="The mastering panel, with before and after buttons"></div>
+</div></section>
+<section id="get"><div class="w"><h2>Get Cato</h2>
+<div class="g">
+<div class="c" data-os="ios"><h3>iPhone and iPad</h3><p>Use Cato in Safari. To keep it on your Home Screen, open it, tap Share, then Add to Home Screen. Do that if you’re keeping songs, because Safari can clear a website’s data if you don’t open it for a week.</p><a class="b" href="app/">Open Cato</a></div>
+<div class="c" data-os="android"><h3>Android</h3><p>Use it in your browser, or install the app.</p><div class="r"><a class="b" data-f="Cato-Android.apk">Download</a><a class="b o" href="app/">Open in browser</a></div><details><summary>How to install it</summary><p>Open the file when it finishes downloading. Android asks you to allow installs from your browser, because Cato isn’t on Google Play yet.</p></details></div>
+<div class="c" data-os="windows"><h3>Windows</h3><p>Runs your own 64-bit VST3 plugins. For Windows 10 and 11.</p><a class="b" data-f="Cato-Windows.exe">Download</a><details><summary>If Windows shows a warning</summary><p>Cato is new and isn’t signed yet, so Windows says it doesn’t recognize it. Press More info, then Run anyway.</p></details></div>
+<div class="c" data-os="mac"><h3>Mac</h3><p>Not sure which chip you have? Apple menu, then About This Mac.</p><div class="r"><a class="b" data-f="Cato-Mac-Apple-chip.zip">Apple chip</a><a class="b o" data-f="Cato-Mac-Intel.zip">Intel</a></div><details><summary>How to open it the first time</summary><p>Unzip it and move Cato to Applications. Try to open it once, then go to System Settings, Privacy &amp; Security, and press Open Anyway. Apple hasn’t checked this app yet, so your Mac asks.</p></details></div>
+</div></div></section>
+<section><div class="w"><h2>Questions</h2><div class="q">
+<details><summary>Is it really free?</summary><p>Yes, and it will stay free. There’s no account, no ads and no subscription.</p></details>
+<details><summary>Where do my songs go?</summary><p>They stay on your device. Nothing is uploaded. That also means clearing your browser’s data deletes them, so export a Song file to back up anything you care about.</p></details>
+<details><summary>Do I own what I make?</summary><p>Yes. Cato has no claim on your music. If you use someone else’s beat or song, you still need their permission.</p></details>
+<details><summary>Do I need headphones to record?</summary><p>Yes, any pair. Without them your mic picks up the beat too. Wired ones have less delay than Bluetooth.</p></details>
+<details><summary>Can I use my VST plugins?</summary><p>On Windows, yes: 64-bit VST3 plugins on vocal and audio tracks, and VST3 instruments. Older VST2 plugins don’t work.</p></details>
+</div></div></section>
+</main>
+<footer><div class="w"><span>Cato 1.1.0</span><a href="app/privacy.html">Privacy</a><a href="app/licenses.html">Licenses</a><a id="help" hidden>Report a problem</a></div></footer>
+<script>
+/* Set these two if the downloads or your contact live somewhere else. On GitHub Pages they fill themselves in. */
+let FILES = '', HELP = '';
+{
+  const user = location.hostname.match(/^(.+)\.github\.io$/)?.[1], repo = user && (location.pathname.match(/^\/([^/]+)\//)?.[1] || `${user}.github.io`);
+  if (user) { FILES ||= `https://github.com/${user}/${repo}/releases/latest/download/`; HELP ||= `https://github.com/${user}/${repo}/issues`; }
+  for (const a of document.querySelectorAll('[data-f]')) a.href = (FILES || 'downloads/') + a.dataset.f;
+  if (HELP) { const h = document.querySelector('#help'); h.href = HELP; h.hidden = false; }
+  const u = navigator.userAgent, os = /iPhone|iPad|iPod/.test(u) || /Mac/.test(u) && navigator.maxTouchPoints > 1 ? 'ios' : /Android/.test(u) ? 'android' : /Windows/.test(u) ? 'windows' : /Mac/.test(u) ? 'mac' : '';
+  const app = u.match(/Instagram|TikTok|musical_ly|Bytedance|FBAN|FBAV|Snapchat/)?.[0]; if (app) {
+    document.querySelector('#inapp').hidden = false; document.querySelector('#where').textContent = { Instagram: 'Instagram’s', Snapchat: 'Snapchat’s', FBAN: 'Facebook’s', FBAV: 'Facebook’s' }[app] || 'TikTok’s'; document.querySelector('#br').textContent = os === 'ios' ? 'Safari' : 'Chrome';
+    const b = document.querySelector('#cp'); b.onclick = async () => { const l = location.origin + location.pathname; try { await navigator.clipboard.writeText(l); } catch { const t = document.createElement('textarea'); t.value = l; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); } b.textContent = 'Copied'; };
+  }
+  const c = document.querySelector(`[data-os="${os}"]`); if (c) { c.classList.add('me'); c.parentNode.prepend(c); }
+  const m = document.querySelector('#mine'); if (os === 'ios') m.remove(); else if (os) m.textContent = 'Download for ' + { android: 'Android', windows: 'Windows', mac: 'Mac' }[os];
+}
+</script>
+</body>
+</html>

@@ -1,1 +1,3 @@
-# catoapp.github.io
+# Cato
+
+A free music studio: https://catoapp.github.io

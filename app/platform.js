@@ -1,0 +1,12 @@
+'use strict';
+/* What each version of Cato needs from the device it runs on. */
+window.CATO_STUDIO = true; window.CATO_VERSION = '1.1.0'; window.BB_LAME = 'lame.min.js';
+{
+  /* iPhones play web audio through the ringer switch unless the app says it is a music app. */
+  const ses = navigator.audioSession, md = navigator.mediaDevices; if (ses) { try { ses.type = 'playback'; } catch { } if (md?.getUserMedia) { const real = md.getUserMedia.bind(md); md.getUserMedia = async c => { try { ses.type = 'play-and-record'; } catch { } return real(c); }; } }
+  const cap = window.Capacitor; if (cap?.isNativePlatform?.()) {
+    /* Phones have no download folder a web view can write to, so files go through the share sheet: Files, Messages, Drive and so on. */
+    const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
+    window.CATO_SAVE = async (name, blob) => { const { Filesystem: F, Share } = cap.Plugins, path = 'export/' + name.replace(/[/\\:*?"<>|]/g, ''), STEP = 3 * 512 * 1024; await F.rmdir({ path: 'export', directory: 'CACHE', recursive: true }).catch(() => { }); await F.writeFile({ path, directory: 'CACHE', data: await b64(blob.slice(0, STEP)), recursive: true }); for (let i = STEP; i < blob.size; i += STEP) await F.appendFile({ path, directory: 'CACHE', data: await b64(blob.slice(i, i + STEP)) }); const { uri } = await F.getUri({ path, directory: 'CACHE' }); try { await Share.share({ title: name, files: [uri], dialogTitle: 'Save or send' }); return true; } catch (e) { if (/cancel/i.test(e?.message || '')) return false; throw e; } };
+  } else if (/^https?:$/.test(location.protocol)) { if (/\/app\/(index\.html)?$/.test(location.pathname)) window.CATO_GET = '../#get'; /* Ask the browser not to clear songs when space runs low. Firefox would show a question, so it is left out. */ if (!/Firefox/.test(navigator.userAgent)) addEventListener('pointerup', () => navigator.storage?.persist?.().catch(() => { }), { once: true }); if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { })); }
+}
