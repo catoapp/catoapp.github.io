@@ -97,3 +97,9 @@ dialog .bd>.b{height:42px}dialog .bd>.b:last-child:not(:only-child){justify-self
 
 /* installed plugins */
 .fxp:has(.vss){grid-template-rows:max-content max-content max-content 1fr}.vss{display:grid;gap:8px;padding:12px 16px;border-bottom:1px solid var(--ln)}.vss h3{margin:0;font-size:13px}.vsr{display:flex;align-items:center;gap:10px;max-width:640px}.vsr>div{flex:1;min-width:0;display:grid}.vsr b,.vsr small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vsr small{opacity:.65}.vsr.off b{opacity:.55}.scr:not(.fxp)>.vss{padding:0 0 14px}.vsl{display:grid;gap:6px;max-height:46vh;overflow:auto}.vsf p{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 0;overflow-wrap:anywhere}
+
+/* the bar can be dragged: a wider strip around it takes the pointer */
+#ph{pointer-events:auto;cursor:ew-resize;touch-action:none}#ph::before{content:"";position:absolute;top:0;bottom:0;left:-6px;right:-6px}#ph::after{content:"";position:absolute;top:8px;left:50%;width:13px;height:16px;margin-left:-6.5px;background:var(--top);clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%)}#ph:hover,#ph.go{box-shadow:0 0 0 1px var(--top)}#marks{cursor:pointer}
+@media(pointer:coarse){#ph::before{left:-13px;right:-13px}#ph::after{width:19px;height:20px;margin-left:-9.5px;top:6px}}
+#ruler{z-index:3}#ph{z-index:4}#corner{z-index:6}
+#rows>.empty{padding-left:calc(var(--hd) + 16px)}
