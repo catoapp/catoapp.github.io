@@ -24,8 +24,8 @@ const put = (s, k, v) => store(s, 'readwrite', o => o.put(v, k)), get = (s, k) =
 let saveBad = false, saveT; const lib = new Map(); /* every uploaded or recorded sound: id -> {id,name,dur} */
 let isUp; const up = new Promise(r => isUp = r); /* nothing is saved until the last song has been read back */
 /* The empty song the studio starts with isn't kept until something is done in it, so the library starts empty. */
-let fresh = false;
-const saveNow = async () => { await up; if (fresh) return; clearTimeout(saveT); saveT = 0; return Promise.all([put('songs', P.id, { id: P.id, name: P.name, ts: Date.now(), json: JSON.stringify(P) }), put('meta', 'last', P.id)]).catch(() => { if (!saveBad) { saveBad = true; toast("This browser isn't letting the page save. Use Export, then Save song file, to keep your work.", 8000); } }); };
+let fresh = false, savedAs = '';
+const saveNow = async () => { await up; if (fresh) return; clearTimeout(saveT); saveT = 0; const json = JSON.stringify(P); if (json === savedAs) return; return Promise.all([put('songs', P.id, { id: P.id, name: P.name, ts: Date.now(), json }), put('meta', 'last', P.id)]).then(() => { savedAs = json; if (typeof CLOUD !== 'undefined') CLOUD.poke(); }).catch(() => { if (!saveBad) { saveBad = true; toast("This browser isn't letting the page save. Use Export, then Save song file, to keep your work.", 8000); } }); };
 const saveSoon = () => { fresh = false; clearTimeout(saveT); saveT = setTimeout(saveNow, 500); };
 addEventListener('visibilitychange', () => { if (document.hidden && saveT) saveNow(); }); addEventListener('pagehide', () => { if (saveT) saveNow(); });
 
@@ -53,6 +53,7 @@ const BEATS = { /* rows: pad -> steps (or [step, velocity]) over 32 steps */
   'Lo-fi': { 0: [0, 10, 16, 23, 26], 1: [4, 12, 20, 28], 4: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30], 6: [3, 11, 19, 27] },
 };
 const beatNotes = (name, len = 32) => { const o = []; for (const [p, st] of Object.entries(BEATS[name])) for (let k = 0; k * 32 < len; k++) for (const s of st) if (s + k * 32 < len) o.push([+p, s + k * 32, 1, +p >= 3 && +p <= 6 ? (s % 4 === 0 ? .85 : s % 2 === 0 ? .62 : .48) : p === '1' && name === 'Trap' ? .55 : .9]); return o; };
+async function startFresh(s) { savedAs = ''; if (s) return openSong(JSON.parse(s.json)); await openSong(blank('New song')); clearTimeout(saveT); saveT = 0; fresh = true; }
 function emptySong() { return P = blank('New song'); }
 function demo() {
   const p = blank('First song'); p.bpm = 140; p.key = 2; p.vol = .8; P = p; const add = (type, o) => { const t = mkTrack(type, o); p.tracks.push(t); return t; };
@@ -88,7 +89,7 @@ async function loadSounds() { let miss = 0; for (const id of usedIds(P)) if (!sa
 
 /* ================= sounds ================= */
 const decode = ab => new OfflineAudioContext(2, 1, SR).decodeAudioData(ab);
-async function loadSound(id) { if (samples.has(id)) return samples.get(id); const f = await get('files', id); if (!f) throw 0; const s = f.kind === 'sf' ? { id, name: f.name, buffer: null, font: readSf2(f.data) } : { id, name: f.name, buffer: await decode(f.data.slice(0)) }; samples.set(id, s); return s; }
+async function loadSound(id) { if (samples.has(id)) return samples.get(id); const f = await get('files', id) || typeof CLOUD !== 'undefined' && await CLOUD.file(id); if (!f) throw 0; const s = f.kind === 'sf' ? { id, name: f.name, buffer: null, font: readSf2(f.data) } : { id, name: f.name, buffer: await decode(f.data.slice(0)) }; samples.set(id, s); return s; }
 async function addSound(name, ab) {
   const keep = ab.slice(0), buffer = await decode(ab), id = 's' + uid(); samples.set(id, { id, name, buffer }); const m = { id, name, dur: buffer.duration, ts: Date.now() }; lib.set(id, m);
   try { await put('files', id, { ...m, data: keep }); } catch { toast("Couldn't store that sound in this browser. It works now, but save a song file before you leave.", 7000); } return id;
@@ -1017,5 +1018,5 @@ async function boot1(state) {
 window.claude?.hot?.snapshot?.(() => ({ P })); window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
 PHQ.addEventListener('change', () => { if (P) draw(); });
 new ResizeObserver(() => { clearTimeout(frame.rs); frame.rs = setTimeout(() => S.tab === 'edit' && cur()?.type === 'audio' && drawPanel(), 150); }).observe($('#pan'));
-window.bench = { BR, pins, brTake, brAdd, brFind, brDraw, brOpenTo, brToggle, voxFile, PL, openPlug, FZ, fzOn, fzMake, PH, masterFresh, masterNow, up, db: { put, get, all, rm }, newVocal, newBeat, saveFile, usePreset, findVox, ownVox, importVox, addFxDlg, toVox, panel, preview, splitDlg, loadSound, samples, decode, usedIds, addAudioClip, cook, wake, uid, fixVocals, voxEdited, chainTune, addFx, get mine() { return mine; }, draw, addVox, addSound, blank, mkClip, mkTrack, COLORS, findBpm, get lib() { return lib; }, setP: p => P = p, PAL, stop, openFile, songData, loadSounds, loadLame, songEnd, modal, dlg, el, btn, sel, toast, NOTE, SCALES, saveNow,  get P() { return P; }, S, T, get g() { return g; }, get ctx() { return ctx; }, takeFiles, openSong, demo, commit, setBpm };
+window.bench = { up, startFresh, BR, pins, brTake, brAdd, brFind, brDraw, brOpenTo, brToggle, voxFile, PL, openPlug, FZ, fzOn, fzMake, PH, masterFresh, masterNow, up, db: { put, get, all, rm }, newVocal, newBeat, saveFile, usePreset, findVox, ownVox, importVox, addFxDlg, toVox, panel, preview, splitDlg, loadSound, samples, decode, usedIds, addAudioClip, cook, wake, uid, fixVocals, voxEdited, chainTune, addFx, get mine() { return mine; }, draw, addVox, addSound, blank, mkClip, mkTrack, COLORS, findBpm, get lib() { return lib; }, setP: p => P = p, PAL, stop, openFile, songData, loadSounds, loadLame, songEnd, modal, dlg, el, btn, sel, toast, NOTE, SCALES, saveNow,  get P() { return P; }, S, T, get g() { return g; }, get ctx() { return ctx; }, takeFiles, openSong, demo, commit, setBpm };
 }

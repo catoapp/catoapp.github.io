@@ -52,3 +52,7 @@
 
 /* first visit */
 .wel{display:grid;justify-items:start;gap:14px;padding:clamp(20px,6vh,64px) 0 clamp(18px,4vh,36px)}.wel svg{width:76px;height:76px}.wel h1{margin:0;font-size:clamp(38px,7vw,64px);line-height:1.02;letter-spacing:-.03em;text-wrap:balance}.wel p{margin:0;font-size:18px;opacity:.72}
+
+/* accounts */
+.acc{max-width:420px;padding-top:6px}.acc .b{height:44px!important}.acc a{text-decoration:underline!important;text-underline-offset:3px}.wel .row{margin-top:6px}.cn{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:18px;padding:12px 14px;border-radius:10px;background:var(--pn)}.cn span{flex:1 1 200px}
+#soc:has(.wel) #sh .b{display:none}.acc input[type=email],.acc input[type=password],.acc input[type=text]{border:1px solid var(--ln);border-radius:8px;background:var(--pn);color:var(--ink);padding:0 13px;font-size:16px;color-scheme:dark}.acc input:focus-visible{outline:2px solid var(--top);outline-offset:1px}.acc input[type=checkbox]{width:20px;height:20px;flex:none;margin:1px 8px 0 0;accent-color:var(--top)}
