@@ -81,7 +81,7 @@ function live() {
   if (T.on && sig !== audioSig) resync(); audioSig = sig; fzKick();
 }
 async function openSong(p) {
-  stop(); P = fixVocals(p); P.loop = P.loop || { on: false, a: 0, b: 64 }; hist = [JSON.stringify(P)]; hi = 0; S.clips.clear(); S.notes.clear(); S.pat = null; S.track = P.tracks[0]?.id; T.pos = 0;
+  stop(); monOff(); P = fixVocals(p); P.loop = P.loop || { on: false, a: 0, b: 64 }; hist = [JSON.stringify(P)]; hi = 0; S.clips.clear(); S.notes.clear(); S.pat = null; S.track = P.tracks[0]?.id; T.pos = 0;
   const c = P.clips.find(c => c.track === S.track && c.pat); if (c) { S.clips.add(c.id); S.pat = c.pat; } draw(); live(); await loadSounds(); saveSoon();
 }
 const usedIds = p => new Set([...p.clips.map(c => c.smp), ...p.tracks.map(t => t.smp), ...p.tracks.flatMap(t => (t.chain || []).map(i => i.src)), ...p.tracks.flatMap(t => (t.pads || []).map(x => x.src))].filter(x => x && !x.startsWith('kit:')));
@@ -164,7 +164,7 @@ function presetBox(t) {
 /* ================= transport ================= */
 let ctx, g, worker; const T = { on: false, pos: 0, t: 0, anchors: [], fresh: false, only: false, click: false, rec: null };
 async function wake() {
-  if (!ctx) { ctx = new (window.AudioContext || webkitAudioContext)({ latencyHint: PH() ? 'balanced' : 'interactive', sampleRate: SR }); g = new Graph(ctx, P, ctx.destination); let mt; { const sa = g.stopAll; g.stopAll = function () { sa.call(g); VST.halt(); fzOn.beat = fzOn.vox = false; g.park(new Set(), false); }; } g.onmiss = (c, t) => { prepClip(c, t, P).then(() => { clearTimeout(mt); mt = setTimeout(() => T.on && resync(), 30); }).catch(() => { }); }; const sy = g.sync; g.sync = function (p, now) { sy.call(g, p, now); fzTouch(); }; requestAnimationFrame(frame); }
+  if (!ctx) { ctx = new (window.AudioContext || webkitAudioContext)({ latencyHint: PH() ? 'balanced' : 'interactive', sampleRate: SR }); g = new Graph(ctx, P, ctx.destination); let mt; { const sa = g.stopAll; g.stopAll = function () { sa.call(g); VST.halt(); fzOn.beat = fzOn.vox = false; g.park(new Set(), false); }; } g.onmiss = (c, t) => { prepClip(c, t, P).then(() => { clearTimeout(mt); mt = setTimeout(() => T.on && resync(), 30); }).catch(() => { }); }; const sy = g.sync; g.sync = function (p, now) { sy.call(g, p, now); monSync(); fzTouch(); }; requestAnimationFrame(frame); }
   if (ctx.fxOk == null) { if (!await fxLoad(ctx)) toast('Some vocal effects can’t run in this browser. Try updating it.', 6000); g.sync(P, true); }
   if (ctx.state !== 'running') await ctx.resume();
   if (!wake.warm) { await new Promise(r => setTimeout(r, 180)); wake.warm = true; } /* let the mixer settle so the first hit isn't quiet */
@@ -254,7 +254,7 @@ async function record() {
   if (T.rec) return finishRec(); let t = cur();
   if (!t || t.beat || t.type !== 'audio' && !S.parts) { t = P.tracks.find(x => x.type === 'audio' && !x.beat); if (!t) t = addVox(); S.track = t.id; S.clips.clear(); draw(); }
   if (t.type !== 'audio') { if (T.on) stop(); await wake(); const d = T.only ? 0 : 4 * 60 / P.bpm; if (!T.only && !P.loop.on) T.pos = Math.floor(T.pos / 16) * 16; T.rec = { kind: 'keys', track: t.id, notes: [], held: {}, t0: ctx.currentTime + .06 + d, base: T.only ? 0 : P.loop.on ? P.loop.a : T.pos }; countIn(T.rec.t0); await play(d); toast(t.type === 'drum' ? 'Recording. Play the pads with keys A to L.' : 'Recording. Play notes with the A to K keys. Z and X change octave.'); return drawTop(); }
-  let stream; try { stream = await micOpen(); }
+  let stream; try { stream = mon ? mon.stream.clone() : await micOpen(); }
   catch (e) { console.warn('mic', e?.name); return micHelp(e, record); }
   if (T.on) stop(); await wake(); if (T.only) T.only = false; T.pos = Math.floor(T.pos / 16) * 16;
   const mr = new MediaRecorder(stream), chunks = [], d = 4 * 60 / P.bpm, r = T.rec = { kind: 'mic', track: t.id, mr, stream, start: T.pos, t0: 0 }; mr.ondataavailable = e => chunks.push(e.data); mr.onstart = () => { r.began ??= ctx.currentTime; };
@@ -578,7 +578,7 @@ let fxG = null, fxT; const fxDrawG = () => { if (!fxG?.cv.isConnected) return; c
 function fxLook(t, now) { const G = fxG; if (!G) return; clearTimeout(fxT); fxT = setTimeout(async () => { const n = G.n = (G.n || 0) + 1; try { const r = await FXVIEW.measure(G.i, P.bpm, { key: P.key, steps: SCALES[P.scale][1] }); if (G.n === n && fxG === G) { G.r = r; G.i.on ? 0 : 0; fxDrawG(); } } catch (e) { console.warn('graph', e); } }, now ? 0 : 50); }
 const mark = t => { const e = $('#fxed'); if (e) e.hidden = !voxEdited(t); const s = $('#fxsave'); if (s) s.disabled = !voxEdited(t); };
 function panFx(pan, t) {
-  if (mon && mon.t !== t.id) monTo(t); t.chain ||= []; fxAt = clamp(fxAt, 0, Math.max(0, t.chain.length - 1)); const m = voxSaved(t), sc = el('div', { className: 'scr fxp' }); sc.dataset.s = 'fx' + t.id; pan.append(sc);
+  if (mon && mon.t !== t.id) monTo(t); t.chain ||= []; fxAt = clamp(fxAt, 0, Math.max(0, t.chain.length - 1)); if (PH()) pan.append(monRow(t)); const m = voxSaved(t), sc = el('div', { className: 'scr fxp' }); sc.dataset.s = 'fx' + t.id; pan.append(sc);
   const cmp = btn('Bypass', () => { }, { title: 'Hold to bypass all effects' }), dry = on => { const c = g?.ch.get(t.id)?.chain; if (c) c.sync(t.chain, on ? 0 : t.blend ?? 1, P.bpm); press(cmp, on); }; cmp.onpointerdown = e => { cmp.setPointerCapture(e.pointerId); dry(true); }; cmp.onpointerup = cmp.onpointercancel = () => dry(false); cmp.oncontextmenu = e => e.preventDefault();
   const bl = el('input', { type: 'range', min: 0, max: 100, step: 1, value: Math.round((t.blend ?? 1) * 100), ariaLabel: 'Blend' }), bo = el('output', {}), bs = () => { bo.textContent = bl.value + '%'; bl.style.setProperty('--v', bl.value + '%'); }; bl.oninput = () => { t.blend = bl.value / 100; bs(); g?.sync(P); mark(t); }; bl.onchange = () => commit(true); bs();
   sc.append(el('div', { className: 'fxh' }, el('button', { className: 'pn', onclick: () => presetsDlg(t), title: 'Choose a preset' }, m?.pic ? face(m) : null, el('span', {}, el('small', {}, 'Preset'), el('b', {}, m?.name || t.fx || 'New preset')), el('i', { id: 'fxed', hidden: !voxEdited(t) }, 'Edited'), Object.assign(el('u'), { innerHTML: li('M7 10l5 5 5-5') })), el('label', { className: 'fxb' }, el('span', {}, 'Blend'), bl, bo), el('div', { className: 'row' }, cmp, btn('Monitor', () => monitor(t), { 'aria-pressed': !!mon, title: 'Monitor the input through this chain' }), btn('Save', () => saveVox(t), { className: 'b go', id: 'fxsave', disabled: !voxEdited(t) })))); vsStrip(sc, t);
@@ -605,9 +605,32 @@ function saveVox(t) { const m = t.pre && mine.find(x => x.id === t.pre); if (!m)
 function editVox(t, m) { const o = { name: m.name, pic: m.pic || '', def: defPre === m.id }; voxForm('Edit preset', o, () => { if (ownVox().some(x => x !== m && x.name.toLowerCase() === o.name.toLowerCase())) return toast('You already have a preset with that name.'); m.name = o.name; m.pic = o.pic; savePresets(); setDef(m.id, o.def); for (const x of P.tracks) if (x.pre === m.id) x.fx = m.name; commit(); presetsDlg(t); }, btn('Send to a friend (saves a file)', async () => save(m.name.replace(/[^\p{L}\p{N} _-]/gu, '') + ' cato preset.json', await voxFile(m))), btn('Delete preset', () => modal(`Delete ${m.name}?`, el('p', {}, 'Songs that use it keep their sound.'), btn('Delete it', () => { mine = mine.filter(x => x !== m); savePresets(); setDef(m.id, false); for (const x of P.tracks) if (x.pre === m.id) x.pre = ''; commit(); presetsDlg(t); }, { className: 'b go' }), btn('Keep it', () => presetsDlg(t))))); }
 function importVox() { const f = el('input', { type: 'file', accept: '.json,application/json', onchange: async () => { try { const m = await voxFrom(JSON.parse(await f.files[0].text())); toast(`${m.name} added to your presets`); const t = cur(); if (location.hash !== '#studio') dispatchEvent(new Event('cato-presets')); else if (t?.type === 'audio') presetsDlg(t); } catch { toast('That isn’t a Cato preset file.'); } } }); f.click(); }
 /* ---- hear your own mic through the effects ---- */
-function monOff() { if (!mon) return; mon.src.disconnect(); mon.stream.getTracks().forEach(x => x.stop()); mon = null; }
-function monTo(t) { g.sync(P); mon.src.disconnect(); mon.src.connect(g.ch.get(t.id).in); mon.t = t.id; }
-async function monitor(t) { if (mon) { monOff(); return drawPanel(); } let stream; try { stream = await micOpen(); } catch (e) { return micHelp(e, () => monitor(t)); } await wake(); mon = { stream, src: ctx.createMediaStreamSource(stream), t: t.id }; monTo(t); drawPanel(); toast('Use headphones so the mic doesn’t pick itself up. You’ll hear everything except autotune, which is added after you record.', 7000); }
+function monOff() { if (!mon) return; const m = mon; mon = null; clearInterval(m.watch); m.src.disconnect(); m.stream.getTracks().forEach(x => x.stop()); m.x?.close().catch(() => { }); }
+function monTo(t) { g.sync(P); mon.t = t.id; if (mon.x) return monSync(); mon.src.disconnect(); mon.src.connect(g.ch.get(t.id).in); }
+/* Phones get a short path of their own: mic, this vocal's effects, headphones. It skips the song's mixer and limiters, which add delay. */
+function monSync(now) { if (!mon?.x) return; const t = track(mon.t); if (!t) return monOff(); mon.fx.sync(t.chain, t.blend ?? 1, P.bpm, now); mon.vol.gain.setTargetAtTime(Math.min(1, t.vol * P.vol * 1.25), mon.x.currentTime, now ? .25 : .03); }
+let monOk = false;
+function monAsk(t) { if (mon || monOk) return monitor(t); modal('Got headphones on?', el('p', {}, 'You’ll hear your voice live with this vocal’s effects. Without headphones, your phone’s speaker feeds back into the mic and squeals.'), btn('Yes, let me hear it', () => { monOk = true; dlg.close(); monitor(t); }, { className: 'b go' }), btn('Not now', () => dlg.close())); }
+async function monitor(t) {
+  if (mon) { monOff(); return drawPanel(); } if (monitor.busy) return; monitor.busy = true;
+  try {
+    const x = PH() ? new AudioContext({ latencyHint: 'interactive', sampleRate: SR }) : null; let stream; try { stream = await micOpen(); } catch (e) { x?.close().catch(() => { }); return micHelp(e, () => monitor(t)); }
+    await wake(); if (x) { await fxLoad(x); if (x.state !== 'running') await x.resume().catch(() => { }); }
+    if (!track(t.id) || location.hash !== '#studio') { stream.getTracks().forEach(q => q.stop()); x?.close().catch(() => { }); return; }
+    t = track(t.id);
+    if (!x) { mon = { stream, src: ctx.createMediaStreamSource(stream), t: t.id }; monTo(t); }
+    else {
+      const G = (v = 1) => { const q = x.createGain(); q.gain.value = v; return q; }, src = x.createMediaStreamSource(stream), mono = G(), vol = G(0), an = x.createAnalyser(), fx = new Chain(x, G); mono.channelCount = 1; mono.channelCountMode = 'explicit'; an.fftSize = 2048;
+      src.connect(mono).connect(fx.in); fx.out.connect(vol).connect(an).connect(x.destination); mon = { stream, src, t: t.id, x, fx, vol, an }; monSync(true);
+      const b = new Float32Array(2048), m = mon; let hot = 0; m.watch = setInterval(() => { an.getFloatTimeDomainData(b); let e = 0; for (const v of b) e += v * v; hot = Math.sqrt(e / b.length) > .5 ? hot + 1 : 0; if (hot > 7) { monOff(); monOk = false; drawPanel(); toast('That was feedback, so Cato turned your live voice off. Plug in headphones and try again.', 7000); } }, 100);
+    }
+    for (const q of stream.getTracks()) q.onended = () => { if (mon?.stream === stream) { monOff(); drawPanel(); toast('The microphone was disconnected.'); } };
+    drawPanel(); toast(x ? 'You’re live. Pick any effect to hear it. Autotune is added after you record.' : 'Use headphones so the mic doesn’t pick itself up. You’ll hear everything except autotune, which is added after you record.', x ? 4500 : 7000);
+  } finally { monitor.busy = false; }
+}
+const monRow = t => el('div', { className: 'mhr' }, el('div', {}, el('b', {}, 'Hear yourself'), el('span', {}, mon ? 'On. Keep headphones on.' : 'Your voice live, with effects')), tog(!!mon, 'Hear yourself live', () => monAsk(t)));
+/* never leave the mic open behind someone's back */
+addEventListener('hashchange', () => { if (mon && location.hash !== '#studio') monOff(); }); addEventListener('visibilitychange', () => { if (document.hidden && mon && !T.rec) { monOff(); drawPanel(); } }); addEventListener('pagehide', () => monOff());
 /* A rotary knob: drag up or down, double-click to reset, arrow keys work too. */
 function knob(label, v, min, max, step, f, d = 0) {
   const r = el('input', { type: 'range', min, max, step, value: v, ariaLabel: label }), face = el('i'), k = el('div', { className: 'kn', title: `${label}. Drag up or down, double-click to reset.` }, face, r, el('span', {}, label)), show = () => { const p = (r.value - min) / (max - min), z = min < 0 ? .5 : 0; k.style.setProperty('--a', p * 270 - 135 + 'deg'); k.style.setProperty('--f', Math.min(p, z) * 75 + '%'); k.style.setProperty('--t', Math.max(p, z) * 75 + '%'); }, set = x => { r.value = x; show(); f(+r.value); g?.sync(P); };
@@ -805,7 +828,7 @@ function mobTune(pan) {
 function mobFx(pan) {
   if (S.parts && cur()?.type !== 'audio') return panSound(pan); const t = mobVox(); if (!t) return mobNone(pan); if (cur() !== t) { S.track = t.id; S.clips.clear(); } if (S.fxAll) return panFx(pan, t);
   const out = el('output', {}, Math.round((t.blend ?? 1) * 100) + '%'), r = el('input', { type: 'range', min: 0, max: 100, value: (t.blend ?? 1) * 100, ariaLabel: 'Strength', oninput: () => { t.blend = r.value / 100; out.textContent = r.value + '%'; r.style.setProperty('--v', r.value + '%'); g?.sync(P); }, onchange: () => commit(true), style: `--v:${(t.blend ?? 1) * 100}%` });
-  const it = (id, n, on) => el('button', { 'aria-pressed': on, onclick: () => usePreset(t, findVox(id)) }, n), sc = el('div', { className: 'scr mp' }, mobPick(t), el('label', { className: 'mini' }, el('span', {}, 'Strength'), r, out), el('div', { className: 'mgrid' }, ...ownVox().map(m => it(m.id, m.name, t.pre === m.id)), ...Object.keys(VOX).map(n => it(n, n, !t.pre && t.fx === n))), btn('Customize the effects', () => { S.fxAll = true; drawPanel(); }, { className: 'b mw1' })); sc.dataset.s = 'mfx'; pan.append(sc);
+  const it = (id, n, on) => el('button', { 'aria-pressed': on, onclick: () => usePreset(t, findVox(id)) }, n), sc = el('div', { className: 'scr mp' }, mobPick(t), monRow(t), el('label', { className: 'mini' }, el('span', {}, 'Strength'), r, out), el('div', { className: 'mgrid' }, ...ownVox().map(m => it(m.id, m.name, t.pre === m.id)), ...Object.keys(VOX).map(n => it(n, n, !t.pre && t.fx === n))), btn('Customize the effects', () => { S.fxAll = true; drawPanel(); }, { className: 'b mw1' })); sc.dataset.s = 'mfx'; pan.append(sc);
 }
 function mobMix(pan) {
   const row = (name, v, max, set, mute, flip) => { const r = el('input', { type: 'range', min: 0, max, step: .01, value: v, ariaLabel: name + ' volume', style: `--v:${v / max * 100}%`, oninput: () => { set(+r.value); r.style.setProperty('--v', r.value / max * 100 + '%'); g?.sync(P); }, onchange: () => commit(true) }); return el('div', { className: 'mvol' + (mute ? ' off' : '') }, el('span', {}, name), r, flip ? btn(mute ? 'Muted' : 'Mute', flip, { 'aria-pressed': !!mute, ariaLabel: (mute ? 'Unmute ' : 'Mute ') + name }) : el('i')); }, ps = parts(), all = !S.parts && ps.length > 0;
@@ -864,7 +887,7 @@ async function plRun(tool, kind, work, file) {
 /* Microphone tools. They stop by themselves when their panel closes. */
 function plStop() { const l = PL.live; if (!l) return; PL.live = null; clearInterval(l.t); l.src.disconnect(); l.st.getTracks().forEach(t => t.stop()); rest(); }
 async function plMic(kind, every, step) {
-  if (PL.live) { plStop(); return plDraw(kind); } if (T.rec) return toast('Finish recording first.'); let st; try { st = await micOpen(); } catch (e) { return micHelp(e); }
+  if (PL.live) { plStop(); return plDraw(kind); } if (T.rec) return toast('Finish recording first.'); monOff(); let st; try { st = await micOpen(); } catch (e) { return micHelp(e); }
   if (!plHere(kind)) return st.getTracks().forEach(t => t.stop()); if (kind === 'key' && T.on) stop(); await wake(); clearTimeout(restT); const an = ctx.createAnalyser(), src = ctx.createMediaStreamSource(st); an.fftSize = 16384; src.connect(an); const l = PL.live = { kind, st, src, an, t: 0, began: performance.now() }; PL.err = '';
   l.t = setInterval(() => { if (PL.live !== l) return; if (!plHere(kind) || T.rec) return plStop(); step(l); }, every); plDraw(kind);
 }
@@ -1075,7 +1098,7 @@ const DELAY = (() => {
   }
   let live = 0;
   async function listen(onBeep) {
-    if (T.rec) throw Error('rec'); if (T.on) stop(); PL.live && plStop(); const st = await micOpen(), id = ++live; try {
+    if (T.rec) throw Error('rec'); if (T.on) stop(); PL.live && plStop(); monOff(); const st = await micOpen(), id = ++live; try {
       await wake(); clearTimeout(restT); const mr = new MediaRecorder(st), ch = []; let began = null; mr.ondataavailable = e => ch.push(e.data); mr.onstart = () => { began ??= ctx.currentTime; }; const over = new Promise(r => mr.onstop = r); mr.start(); const t0 = ctx.currentTime + .7, a = blip(ctx.sampleRate), buf = ctx.createBuffer(1, a.length, ctx.sampleRate); buf.copyToChannel(a, 0);
       const out = AT.map(at => { const s = ctx.createBufferSource(), v = ctx.createGain(); v.gain.value = .85; s.buffer = buf; s.connect(v).connect(ctx.destination); s.start(t0 + at); return s; }), end = AT[AT.length - 1] + 1.25; let k = 0;
       const lateBy = () => (ctx.outputLatency || 0); await new Promise(r => { const tick = () => { if (id !== live) { out.forEach(s => { try { s.stop(); } catch { } }); return r(); } const now = ctx.currentTime - lateBy() - t0; while (k < AT.length && now >= AT[k]) { k++; onBeep?.(k); } now > end ? r() : setTimeout(tick, 30); }; tick(); });
@@ -1107,5 +1130,5 @@ const DELAY = (() => {
   return { open: intro, get, done, total, find, blip, listen, AT, shift, takes };
 })();
 window.DELAY = DELAY;
-window.bench = { micOpen, micHelp, up, startFresh, BR, pins, brTake, brAdd, brFind, brDraw, brOpenTo, brToggle, voxFile, PL, openPlug, FZ, fzOn, fzMake, PH, masterFresh, masterNow, up, db: { put, get, all, rm }, newVocal, newBeat, saveFile, usePreset, findVox, ownVox, importVox, addFxDlg, toVox, panel, preview, splitDlg, loadSound, samples, decode, usedIds, addAudioClip, cook, wake, uid, fixVocals, voxEdited, chainTune, addFx, get mine() { return mine; }, draw, addVox, addSound, blank, mkClip, mkTrack, COLORS, findBpm, get lib() { return lib; }, setP: p => P = p, PAL, stop, openFile, songData, loadSounds, loadLame, songEnd, modal, dlg, el, btn, sel, toast, NOTE, SCALES, saveNow,  get P() { return P; }, S, T, get g() { return g; }, get ctx() { return ctx; }, takeFiles, openSong, demo, commit, setBpm };
+window.bench = { get mon() { return mon; }, monOff, micOpen, micHelp, up, startFresh, BR, pins, brTake, brAdd, brFind, brDraw, brOpenTo, brToggle, voxFile, PL, openPlug, FZ, fzOn, fzMake, PH, masterFresh, masterNow, up, db: { put, get, all, rm }, newVocal, newBeat, saveFile, usePreset, findVox, ownVox, importVox, addFxDlg, toVox, panel, preview, splitDlg, loadSound, samples, decode, usedIds, addAudioClip, cook, wake, uid, fixVocals, voxEdited, chainTune, addFx, get mine() { return mine; }, draw, addVox, addSound, blank, mkClip, mkTrack, COLORS, findBpm, get lib() { return lib; }, setP: p => P = p, PAL, stop, openFile, songData, loadSounds, loadLame, songEnd, modal, dlg, el, btn, sel, toast, NOTE, SCALES, saveNow,  get P() { return P; }, S, T, get g() { return g; }, get ctx() { return ctx; }, takeFiles, openSong, demo, commit, setBpm };
 }

@@ -30,4 +30,4 @@ body.mob{grid-template-rows:auto minmax(0,1fr) auto minmax(0,var(--ph,0px)) auto
 /* beat and clip editing: the everyday tools only */
 .mob #pan .bar{min-height:54px;gap:8px}.mob #pan[data-k=edit-drum] .bar>:not(:nth-child(2),:nth-child(4),:nth-child(6)),.mob #pan[data-k=edit-synth] .bar>:not(:nth-child(2),:nth-child(3),:nth-child(5),:nth-child(n+13)),.mob #pan[data-k=edit-audio] .bar>:nth-child(n+4){display:none}.mob #pan[data-k=edit-drum] .dg>.dr:last-child{display:none}.mob .dr{height:42px}.mob .ce{height:36px}.mob .dr>.pl{width:92px}.mob #vl{display:none}.mob #prw{grid-template-rows:minmax(0,1fr)}
 .mob .fxh .row .b:nth-child(2){display:none}
-
+.mhr{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px}.mhr>div{display:grid;gap:2px}.mhr b{font-size:15px;font-weight:600}.mhr span{font-size:13px;color:var(--dim)}#pan>.mhr{padding:2px 16px 10px}
