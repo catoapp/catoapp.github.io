@@ -266,7 +266,7 @@ async function record() {
       const nudge = +(localStorage.getItem('bb-nudge') || 0) / 1000, id = await addSound(`${t.name} take ${1 + [...lib.values()].filter(x => x.name.startsWith(t.name + ' take')).length}`, ab);
       const lat = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + LATENCY + .01 + nudge, off = Math.max(0, r.t0 - r.began + lat), len = secToSteps(samples.get(id).buffer.duration - off); if (len < .5) return toast('That take was too short to keep.'); const lv = takeLevel(samples.get(id).buffer, off);
       let busy = 0; for (const c of P.clips) if (c.track === t.id && c.start < r.start + len && c.start + c.len > r.start) { c.mute = true; busy++; }
-      const c = addAudioClip(id, t.id, r.start); c.mute = false; c.off = off; c.len = len; c.gain = lv.gain; commit(); if (lv.dead) toast('That take is silent. Check that your mic isn’t muted and that the right one is picked in your device’s sound settings.', 8000); else toast(busy ? 'New take on top. The old one is muted, not deleted.' : lv.gain > 1.5 ? 'Take added. Your mic was quiet, so Cato turned it up.' : 'Take added.', 3000); if (chainTune(t)) cook(track(t.id));
+      const c = addAudioClip(id, t.id, r.start); c.mute = false; c.off = off; c.len = len; c.gain = lv.gain; c.nd = nudge * 1000; commit(); if (lv.dead) toast('That take is silent. Check that your mic isn’t muted and that the right one is picked in your device’s sound settings.', 8000); else toast(busy ? 'New take on top. The old one is muted, not deleted.' : lv.gain > 1.5 ? 'Take added. Your mic was quiet, so Cato turned it up.' : !DELAY.done() ? (PH() ? 'Take added. Sounds late or early? Tap the three dots, then Mic delay.' : 'Take added. Sounds late or early? Open Tools, then Mic Delay.') : 'Take added.', 4000); if (chainTune(t)) cook(track(t.id));
     } catch { toast("That recording couldn't be read."); }
   };
   mr.start(); r.t0 = ctx.currentTime + .06 + d; countIn(r.t0); await play(d); r.t0 = T.anchors[0]?.t ?? r.t0; drawTop();
@@ -502,7 +502,7 @@ function panPiano(pan, t) {
 }
 /* ---- audio clip ---- */
 function panAudio(pan, t) {
-  const c = selClip(); if (!c?.smp) return pan.append(el('div', { className: 'empty' }, 'Drop an audio file on this track, or press record to use your microphone. Wear headphones while recording so the beat doesn’t leak into the mic. ', el('div', { className: 'row', style: 'margin-top:14px' }, btn('Add audio file', () => pickFile({ track: t.id }), { className: 'b go' }), btn('Record', record)), el('label', { className: 'row', style: 'margin-top:16px;font-size:14px' }, 'If takes land late or early, shift them (ms)', el('input', { type: 'number', value: localStorage.getItem('bb-nudge') || 0, min: -300, max: 300, style: 'width:80px', onchange: e => { try { localStorage.setItem('bb-nudge', e.target.value); } catch { } } }))));
+  const c = selClip(); if (!c?.smp) return pan.append(el('div', { className: 'empty' }, 'Drop an audio file on this track, or press record to use your microphone. Wear headphones while recording so the beat doesn’t leak into the mic. ', el('div', { className: 'row', style: 'margin-top:14px' }, btn('Add audio file', () => pickFile({ track: t.id }), { className: 'b go' }), btn('Record', record)), btn('Fix mic delay', () => DELAY.open(), { style: 'margin-top:12px' })));
   const s = samples.get(c.smp), dur = s?.buffer.duration || 0; const again = () => { clearTimeout(again.t); again.t = setTimeout(() => commit(), 10); };
   const bpmIn = el('input', { type: 'number', value: c.bpm || '', placeholder: 'e.g. 140', min: 40, max: 240, style: 'width:86px', onchange: e => { c.bpm = +e.target.value || 0; if (!c.bpm) { c.sync = false; } commit(true); } });
   const speed = v => { const k = c.speed / v; c.speed = v; c.len *= k; c.off *= k; };
@@ -834,7 +834,7 @@ function mobRows(rows) {
 }
 function mobMore() {
   const bpm = el('input', { type: 'number', value: P.bpm, min: 40, max: 240, ariaLabel: 'BPM', onchange: () => setBpm(+bpm.value) }), sw = (n, on, f) => el('label', { className: 'mrow' }, el('span', {}, n), tog(on, n, () => { f(); mobMore(); }));
-  modal('Song', el('label', { className: 'mrow' }, el('span', {}, 'Tempo (BPM)'), bpm), sw('Metronome', T.click, flipClick), sw('Loop a section', P.loop.on, flipLoop), el('div', { className: 'mact' }, btn('Redo', () => { travel(1); mobMore(); }, { disabled: hi >= hist.length - 1 }), btn('Tools', () => { dlg.close(); S.parts = false; S.plug = null; S.clips.clear(); panel('plug'); })), big('Browser', 'Your files and plugins, and everything in Cato.', () => { dlg.close(); S.parts = false; S.clips.clear(); panel('lib'); }), btn('Done', () => dlg.close(), { className: 'b go' }));
+  modal('Song', el('label', { className: 'mrow' }, el('span', {}, 'Tempo (BPM)'), bpm), sw('Metronome', T.click, flipClick), sw('Loop a section', P.loop.on, flipLoop), el('div', { className: 'mact' }, btn('Redo', () => { travel(1); mobMore(); }, { disabled: hi >= hist.length - 1 }), btn('Tools', () => { dlg.close(); S.parts = false; S.plug = null; S.clips.clear(); panel('plug'); })), big('Mic delay', 'Fix vocals that land late or early.', () => DELAY.open()), big('Browser', 'Your files and plugins, and everything in Cato.', () => { dlg.close(); S.parts = false; S.clips.clear(); panel('lib'); }), btn('Done', () => dlg.close(), { className: 'b go' }));
 }
 const mobShare = () => modal('Share your song', big('Save to your phone', 'MP3, WAV or separate tracks.', () => { dlg.close(); exportDlg(); }), big('Post on Cato', 'Let people hear it.', () => { dlg.close(); $('#post')?.click(); }), btn('Cancel', () => dlg.close()));
 on('dmore', mobMore); on('export', () => PH() && !window.CATO_STUDIO ? mobShare() : exportDlg()); on('dmast', () => S.open && S.tab === 'mast' ? mobDone() : (S.parts = false, panel('mast')));
@@ -847,7 +847,7 @@ for (const [id, tab] of [['dtune', 'tune'], ['dfx', 'sound'], ['dmix', 'mix'], [
 }
 /* ================= plugins =================
    Small tools that listen to the song and set it up. Each one opens in the panel, on web and on phones. */
-const PLUGS = { key: ['Key Finder', 'Hears what key a beat is in and sets Autotune to match.', 'pkey'], tempo: ['Tempo Finder', 'Counts the BPM of a beat, or tap it yourself.', 'ptempo'], tuner: ['Live Tuner', 'Shows the note you’re singing and if it fits the key.', 'ptuner'], level: ['Auto Level', 'Evens out quiet and loud words in a vocal.', 'ride'], split: ['Vocal Splitter', 'Separates the vocals and the beat in a song.', 'psplit'] };
+const PLUGS = { key: ['Key Finder', 'Hears what key a beat is in and sets Autotune to match.', 'pkey'], tempo: ['Tempo Finder', 'Counts the BPM of a beat, or tap it yourself.', 'ptempo'], tuner: ['Live Tuner', 'Shows the note you’re singing and if it fits the key.', 'ptuner'], level: ['Auto Level', 'Evens out quiet and loud words in a vocal.', 'ride'], split: ['Vocal Splitter', 'Separates the vocals and the beat in a song.', 'psplit'], delay: ['Mic Delay', 'Lines your takes up with the beat when they land late or early.', 'pdelay'] };
 const PL = { busy: '', key: null, tempo: null, live: null, tab: '', err: '' }, plHere = k => S.open && S.tab === 'plug' && S.plug === k, plDraw = k => { if (plHere(k)) drawPanel(); };
 const plAudio = c => c.smp && !c.mute, plHas = k => P.clips.some(c => { const t = track(c.track); return t && (k === 'song' ? c.pat || plAudio(c) : k === 'vox' ? t.type === 'audio' && !t.beat && plAudio(c) : t.type !== 'audio' || t.beat && plAudio(c)); });
 /* The part of the song a plugin should hear, with effects and autotune off. A minute and a half is plenty. */
@@ -923,7 +923,7 @@ function panPlug(pan) {
   if (!p) { S.plug = null; sc.append(el('div', { className: 'plx' }, ...Object.entries(PLUGS).map(([k, [n, d, pic]]) => el('button', { onclick: () => openPlug(k) }, el('img', { src: `gear/${pic}.webp`, alt: '', loading: 'lazy' }), el('span', {}, el('b', {}, n), el('small', {}, d)))))); return; }
   if (!PH()) sc.append(el('header', { className: 'ph' }, btn('All tools', () => { S.plug = null; drawPanel(); }), el('h3', {}, p[0]), el('span', { className: 'dim' }, p[1]))); ({ key: plKey, tempo: plTempo, tuner: plTuner, level: plLevel, split: plSplit })[S.plug](sc);
 }
-function openPlug(k) { S.plug = k; PL.err = ''; if (S.parts && k === 'level') S.parts = false; panel('plug'); if (k === 'key' && !PL.key && !PL.busy) { const s = ['beat', 'song'].find(plHas); if (s) plRun('key', s, keyWork); } }
+function openPlug(k) { if (k === 'delay') return DELAY.open(); S.plug = k; PL.err = ''; if (S.parts && k === 'level') S.parts = false; panel('plug'); if (k === 'key' && !PL.key && !PL.busy) { const s = ['beat', 'song'].find(plHas); if (s) plRun('key', s, keyWork); } }
 /* ================= browser =================
    Everything you can put in a song, in one tree: your files, Cato's sounds, and every plugin including the ones you add. */
 const BR = { tab: 'all', q: '', open: new Set(PH() ? ['plug', 'mine'] : ['proj', 'plug', 'mine']), star: new Set(), on: innerWidth > 1100, sel: null, songs: [], busy: '' }, pins = new Map(); /* plugins you added: id -> {id,name,kind,ts,n} */
@@ -1041,5 +1041,71 @@ async function boot1(state) {
 window.claude?.hot?.snapshot?.(() => ({ P })); window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
 PHQ.addEventListener('change', () => { if (P) draw(); });
 new ResizeObserver(() => { clearTimeout(frame.rs); frame.rs = setTimeout(() => S.tab === 'edit' && cur()?.type === 'audio' && drawPanel(), 150); }).observe($('#pan'));
+/* ================= mic delay =================
+   A take is lined up using what the browser says its delay is, and browsers are often wrong, above all with Bluetooth.
+   This plays beeps, records them the same way a take is recorded, and measures how late they really arrive.
+   The answer is kept as a correction in ms (bb-nudge) on top of the browser's own number. */
+const DELAY = (() => {
+  const KEY = 'bb-nudge', get = () => { try { return +(localStorage.getItem(KEY)) || 0; } catch { return 0; } }, done = () => { try { return !!localStorage.getItem('bb-delay-ok'); } catch { return false; } };
+  const clampMs = v => Math.max(-300, Math.min(800, Math.round(v))), base = () => ((ctx?.baseLatency || 0) + (ctx?.outputLatency || 0) + .01) * 1000, total = () => Math.max(0, Math.round(base() + get()));
+  const put = (v, ok) => { try { localStorage.setItem(KEY, clampMs(v)); if (ok) localStorage.setItem('bb-delay-ok', '1'); } catch { } };
+  /* ---- takes already in the song ---- */
+  const isTake = c => c.smp && (c.nd != null || / take \d+$/.test(lib.get(c.smp)?.name || '')), takes = () => P.clips.filter(isTake);
+  function shift(list, from) {
+    const to = get(), ts = new Set(); for (const c of list) { const d = (to - (c.nd ?? from)) / 1000; if (!d) { c.nd = to; continue; } const dur = samples.get(c.smp)?.buffer.duration || 0, off = (c.off || 0) + d * (c.speed || 1);
+      if (off < 0) { /* the take starts before the recording does, so it has to begin later instead */ c.start += secToSteps(-off / (c.speed || 1)); c.len = Math.max(.5, c.len - secToSteps(-off / (c.speed || 1))); c.off = 0; } else c.off = off;
+      if (dur) c.len = Math.max(.5, Math.min(c.len, secToSteps((dur - c.off) / (c.speed || 1)))); c.nd = to; ts.add(c.track); }
+    if (ts.size) { commit(true); for (const id of ts) if (chainTune(track(id))) cook(track(id)); } return ts.size;
+  }
+  /* ---- the test ---- */
+  const AT = [0, .81, 1.56, 2.43, 3.17, 4.02, 4.74], LEN = .032; /* uneven gaps, so a late beep can't be taken for the next one */
+  const blip = sr => { const n = Math.round(LEN * sr), a = new Float32Array(n); for (let i = 0; i < n; i++) { const t = i / sr; a[i] = Math.sin(2 * Math.PI * (1100 * t + (3600 - 1100) * t * t / (2 * LEN))) * Math.sin(Math.PI * i / n) ** 2; } return a; };
+  /* How far after "zero" (seconds into the recording) the beeps are heard. Adds all the beeps up, so quiet ones still count. */
+  function find(d, sr, zero) {
+    const b = blip(sr), W = Math.round(1.05 * sr), pre = Math.round(.12 * sr), sum = new Float32Array(W), each = [];
+    for (const at of AT) {
+      const s = Math.round((zero + at) * sr) - pre, c = new Float32Array(W), L = b.length; if (s + L < 0 || s + W + L > d.length) continue; const x = new Float32Array(W + L); for (let i = Math.max(0, -s); i < W + L; i++) x[i] = d[s + i];
+      for (let i = 0; i < W; i++) { let v = 0; for (let j = 0; j < L; j++) v += x[i + j] * b[j]; c[i] = v; }
+      const m = Math.round(.0008 * sr), env = new Float32Array(W); let run = 0; for (let i = 0; i < W; i++) { run += c[i] * c[i]; if (i >= m) run -= c[i - m] * c[i - m]; env[Math.max(0, i - (m >> 1))] = Math.max(0, run); } let top = 1e-12; for (const v of env) if (v > top) top = v; each.push(env); for (let i = 0; i < W; i++) sum[i] += env[i] / top;
+    }
+    if (each.length < 4) return null; let hi = 0; for (let i = 1; i < W; i++) if (sum[i] > sum[hi]) hi = i; const mid = [...sum].sort((x, y) => x - y)[W >> 1] || 1e-9;
+    let p = hi; const back = Math.round(.03 * sr); for (let i = Math.max(1, hi - back); i < hi; i++) if (sum[i] > sum[hi] * .5 && sum[i] >= sum[i - 1] && sum[i] >= sum[i + 1]) { p = i; break; } /* the straight sound, not its echo off the wall */
+    const near = Math.round(.006 * sr), agree = each.filter(e => { let all = 0, here = 0; for (let i = 0; i < W; i++) { if (e[i] > all) all = e[i]; if (e[i] > here && Math.abs(i - hi) <= near) here = e[i]; } return here > all * .5; }).length; /* a neighbouring beep can be in view too, so being as loud as the loudest is enough */
+    return { ms: (p - pre) / sr * 1000, sure: sum[hi] / mid > 6 && agree >= Math.ceil(each.length * .6), agree, of: each.length, snr: sum[hi] / mid };
+  }
+  let live = 0;
+  async function listen(onBeep) {
+    if (T.rec) throw Error('rec'); if (T.on) stop(); PL.live && plStop(); const st = await micOpen(), id = ++live; try {
+      await wake(); clearTimeout(restT); const mr = new MediaRecorder(st), ch = []; let began = null; mr.ondataavailable = e => ch.push(e.data); mr.onstart = () => { began ??= ctx.currentTime; }; const over = new Promise(r => mr.onstop = r); mr.start(); const t0 = ctx.currentTime + .7, a = blip(ctx.sampleRate), buf = ctx.createBuffer(1, a.length, ctx.sampleRate); buf.copyToChannel(a, 0);
+      const out = AT.map(at => { const s = ctx.createBufferSource(), v = ctx.createGain(); v.gain.value = .85; s.buffer = buf; s.connect(v).connect(ctx.destination); s.start(t0 + at); return s; }), end = AT[AT.length - 1] + 1.25; let k = 0;
+      const lateBy = () => (ctx.outputLatency || 0); await new Promise(r => { const tick = () => { if (id !== live) { out.forEach(s => { try { s.stop(); } catch { } }); return r(); } const now = ctx.currentTime - lateBy() - t0; while (k < AT.length && now >= AT[k]) { k++; onBeep?.(k); } now > end ? r() : setTimeout(tick, 30); }; tick(); });
+      if (mr.state !== 'inactive') mr.stop(); await over; if (id !== live) return null; const est = base(), b = await decode(await new Blob(ch, { type: mr.mimeType }).arrayBuffer()), side = oneSide(b), n = b.length, d = new Float32Array(n); if (side != null) d.set(b.getChannelData(side)); else for (let c = 0; c < b.numberOfChannels; c++) { const x = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] += x[i] / b.numberOfChannels; }
+      let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i])); const zero = t0 - began; let r = null;
+      if (peak > .0004) { /* 16 kHz is plenty for the beeps and ten times quicker to search */ const o = new OfflineAudioContext(1, Math.ceil(n / b.sampleRate * 16000), 16000), q = o.createBuffer(1, n, b.sampleRate), s = o.createBufferSource(); q.copyToChannel(d, 0); s.buffer = q; s.connect(o.destination); s.start(); r = find((await o.startRendering()).getChannelData(0), 16000, zero); } return { ...r, silent: peak <= .0004, est, fix: r && r.ms - est, d, sr: b.sampleRate, zero, peak };
+    } finally { st.getTracks().forEach(t => t.stop()); rest(); }
+  }
+  /* ---- the windows ---- */
+  const note = t => el('p', { className: 'note' }, t), ol = (...l) => el('ol', { className: 'mhs' }, ...l.map(s => el('li', {}, s))), quit = () => { live++; dlg.close(); };
+  function intro() {
+    modal('Fix mic delay', el('p', {}, 'Do your vocals land late or early? Cato plays seven beeps, listens for them, and lines up every new take for you.'), ol('With headphones, hold one side right against your mic. With speakers, turn them up.', 'Find a quiet spot, then press Start.', 'Stay quiet until the beeps stop.'), done() || get() ? note(`Set to ${ctx ? total() + ' ms' : `${get() > 0 ? '+' : ''}${get()} ms on top of the usual`} now. Run it again if you change headphones or mic.`) : '', btn('Start', run, { className: 'b go' }), btn('Set it by ear', () => ear()), btn('Close', () => dlg.close()));
+  }
+  async function run() {
+    const dots = AT.map(() => el('i')), say = el('p', { role: 'status' }, 'Getting your mic ready…'); modal('Listening', el('div', { className: 'dly' }, ...dots), say, btn('Cancel', quit)); let r; dlg.addEventListener('close', () => { live++; }, { once: true });
+    try { r = await listen(k => { say.textContent = 'Stay quiet…'; dots[k - 1].className = 'on'; }); } catch (e) { if (e?.message === 'rec') return modal('Finish recording first', btn('Close', () => dlg.close())); if (e instanceof DOMException) return micHelp(e, intro); console.warn('delay', e); r = {}; }
+    if (!r || !dlg.open) return; if (!r.sure || r.ms < 0 || r.ms > 900) return modal('Couldn’t hear the beeps', ol(r.silent ? 'Your mic picked up nothing. Check that it isn’t muted.' : 'Turn the volume up.', 'With headphones, press one side right against the mic.', 'Move away from noise, then try again.'), btn('Try again', run, { className: 'b go' }), btn('Set it by ear', () => ear()), btn('Close', () => dlg.close()));
+    const was = get(); put(r.fix, true); const ms = Math.round(r.ms), t = takes(), off = Math.round(Math.abs(r.fix - was)); let ticked = t.length > 0;
+    modal(`${ms} ms`, el('p', {}, off < 8 ? 'Your timing was already right. New takes will keep lining up with the beat.' : 'Fixed. New takes will line up with the beat.'), ms > 200 ? note('That’s a long delay, which often means Bluetooth. Takes will line up, but use wired headphones if you want to hear yourself live.') : '', t.length && off >= 2 ? el('label', { className: 'row nw' }, el('input', { type: 'checkbox', checked: true, onchange: e => { ticked = e.target.checked; } }), el('span', {}, t.length === 1 ? 'Fix the take already in this song too' : `Fix the ${t.length} takes already in this song too`)) : '',
+      btn('Done', () => { dlg.close(); if (ticked && off >= 2 && shift(t, was)) toast('Your takes were moved into time. Undo puts them back.', 5000); }, { className: 'b go' }), btn('Hear it lined up', e => hear(r, e.target)), btn('Set it by ear', () => { if (ticked) shift(t, was); ear(); }));
+  }
+  /* The beeps, with what the mic heard laid on top. One clean beep each time means it's right. */
+  async function hear(r, b) { await wake(); b.disabled = true; const t = ctx.currentTime + .15, a = blip(ctx.sampleRate), x = ctx.createBuffer(1, a.length, ctx.sampleRate), y = ctx.createBuffer(1, r.d.length, r.sr); x.copyToChannel(a, 0); y.copyToChannel(r.d, 0); for (const at of AT.slice(0, 4)) { const s = ctx.createBufferSource(), v = ctx.createGain(); v.gain.value = .4; s.buffer = x; s.connect(v).connect(ctx.destination); s.start(t + at); } const s = ctx.createBufferSource(), v = ctx.createGain(); v.gain.value = Math.min(30, .4 / (r.peak || 1)); s.buffer = y; s.connect(v).connect(ctx.destination); s.start(t, Math.max(0, r.zero + r.ms / 1000), 3); setTimeout(() => { b.disabled = false; rest(); }, 3300); }
+  /* Moving a real take while it plays. */
+  function ear() {
+    const c = takes().find(c => S.clips.has(c.id)) || takes().filter(c => !c.mute).at(-1), was = get(), rg = el('input', { type: 'range', min: -300, max: 800, step: 1, ariaLabel: 'Mic delay in milliseconds' }), n = el('output', { className: 'dln' }); let tm; const show = () => { rg.value = get(); n.textContent = `${get() > 0 ? '+' : ''}${get()} ms`; }, set = v => { put(v, true); show(); if (c) { clearTimeout(tm); tm = setTimeout(() => shift([c], was), 180); } }, go = el('button', { className: 'b', onclick: async () => { if (T.on) stop(); else { T.pos = Math.max(0, Math.floor(c.start / 16) * 16); await play(); } go.textContent = T.on ? 'Stop' : 'Play my take'; } }, 'Play my take'); rg.oninput = () => set(+rg.value); show();
+    modal('Set it by ear', el('p', {}, c ? 'Play your take, then move the slider until it sits right on the beat.' : 'Record a take first and you can hear it move. Or type in the delay you know.'), n, rg, el('div', { className: 'dlb' }, ...[['−10', -10], ['−1', -1], ['+1', 1], ['+10', 10]].map(([t, d]) => btn(t, () => set(get() + d), { ariaLabel: `${d > 0 ? 'Add' : 'Take off'} ${Math.abs(d)} ms` }))), note('Vocals late? Go up. Vocals early? Go down.'), c && !document.body.classList.contains('soc') ? go : '', btn('Put back to automatic', () => { set(0); try { localStorage.removeItem('bb-delay-ok'); } catch { } }), btn('Run the test', intro), btn('Done', () => dlg.close(), { className: 'b go' })); dlg.addEventListener('close', () => { if (T.on && !T.rec) stop(); }, { once: true });
+  }
+  return { open: intro, get, done, total, find, blip, listen, AT, shift, takes };
+})();
+window.DELAY = DELAY;
 window.bench = { micOpen, micHelp, up, startFresh, BR, pins, brTake, brAdd, brFind, brDraw, brOpenTo, brToggle, voxFile, PL, openPlug, FZ, fzOn, fzMake, PH, masterFresh, masterNow, up, db: { put, get, all, rm }, newVocal, newBeat, saveFile, usePreset, findVox, ownVox, importVox, addFxDlg, toVox, panel, preview, splitDlg, loadSound, samples, decode, usedIds, addAudioClip, cook, wake, uid, fixVocals, voxEdited, chainTune, addFx, get mine() { return mine; }, draw, addVox, addSound, blank, mkClip, mkTrack, COLORS, findBpm, get lib() { return lib; }, setP: p => P = p, PAL, stop, openFile, songData, loadSounds, loadLame, songEnd, modal, dlg, el, btn, sel, toast, NOTE, SCALES, saveNow,  get P() { return P; }, S, T, get g() { return g; }, get ctx() { return ctx; }, takeFiles, openSong, demo, commit, setBpm };
 }
