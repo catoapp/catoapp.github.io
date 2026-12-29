@@ -107,6 +107,18 @@ class CatoFx extends AudioWorkletProcessor {
   }
 }
 registerProcessor('cato-fx', CatoFx);
+/* Sends the sound out to installed plugins and plays what comes back a fixed time later. While off, it lets the sound straight through. */
+registerProcessor('cato-vst', class extends AudioWorkletProcessor {
+  constructor() { super(); this.N = 1024; this.S = 1 << 19; this.l = new Float32Array(this.S); this.r = new Float32Array(this.S); this.on = 0; this.live = true;
+    this.port.onmessage = ({ data: m }) => { if (m === 0) { this.live = false; return; } if (m.go) { this.run = m.go; this.D = m.D; this.n = 0; this.got = 0; this.on = 1; this.b = new Float32Array(this.N * 2); this.k = 0; this.t = 0; return; } if (m.off) { this.on = 0; return; }
+      if (!this.on || m.run !== this.run) return; const L = m.b.length / 2; for (let i = 0, p = m.at; i < L; i++, p++) if (p >= 0) { this.l[p % this.S] = m.b[i]; this.r[p % this.S] = m.b[L + i]; } this.got = Math.max(this.got, m.at + L); }; }
+  process([i], [o]) {
+    const a = i[0], c = i[1] || a, x = o[0], y = o[1]; if (!this.on) { if (a) { x.set(a); y.set(c); } return this.live; }
+    let miss = 0; for (let k = 0; k < 128; k++) { if (!this.k) this.t = currentTime + k / sampleRate; this.b[this.k] = a ? a[k] : 0; this.b[this.N + this.k] = a ? c[k] : 0; if (++this.k === this.N) { this.port.postMessage({ run: this.run, n: this.n + k + 1 - this.N, t: this.t, b: this.b }, [this.b.buffer]); this.b = new Float32Array(this.N * 2); this.k = 0; }
+      const p = this.n + k - this.D; if (p >= 0) { if (p < this.got) { x[k] = this.l[p % this.S]; y[k] = this.r[p % this.S]; } else miss = 1; } }
+    if (miss && !this.said) { this.said = 1; this.port.postMessage({ late: 1, run: this.run }); } if (!miss) this.said = 0; this.n += 128; return this.live;
+  }
+});
 /* Copies the microphone out in small pieces while a take is recorded. The first message says when it started. */
 registerProcessor('cato-tap', class extends AudioWorkletProcessor {
   constructor() { super(); this.b = new Int16Array(4096); this.n = 0; this.on = true; this.port.onmessage = () => { this.on = false; if (this.n) this.port.postMessage(this.b.slice(0, this.n)); this.n = 0; }; }

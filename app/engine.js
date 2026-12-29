@@ -251,13 +251,32 @@ function impulseOf(sec) {
 }
 /* Two group faders sit between the tracks and the song: every vocal, and everything that makes up the beat. */
 const busOf = t => t.type === 'audio' && !t.beat ? 'vox' : 'beat', busGain = (p, t) => { const b = p.bus?.[busOf(t)]; return !b ? 1 : b.mute ? 0 : Math.min(4, Math.max(0, b.vol)) || 0; };
+/* Linking, the way studio mixers do it. A track whose `out` names another channel plays into that one, at level `lv`, instead of straight into
+   the song; with `also` it goes to both. p.links holds channels that have no clips of their own, made to sit a preset or plugins on. */
+const LINK = {
+  mk: (name, color, o) => ({ id: 'l' + Math.random().toString(36).slice(2, 9), type: 'audio', link: true, name, color, vol: .8488, pan: 0, mute: false, solo: false, lo: 0, mid: 0, hi: 0, cut: 1, drive: 0, comp: 0, rev: 0, dly: 0, duck: 0, chain: [], blend: 1, ...o }),
+  get: (p, id) => p.links?.find(l => l.id === id) || p.tracks.find(l => l.id === id), to: (p, t) => t.out ? LINK.get(p, t.out) : undefined,
+  /* every linked track between this one and the song */
+  up(p, t) { const o = []; for (let l = LINK.to(p, t); l && !o.includes(l); l = LINK.to(p, l)) o.push(l); return o; },
+  /* would sending `t` into `l` make a circle? */
+  loops: (p, t, l) => l.id === t.id || LINK.up(p, l).some(x => x.id === t.id),
+  feeds: (p, l) => [...p.tracks, ...p.links || []].filter(t => t.out === l.id),
+  heard: (p, t, solo) => !t.mute && (!solo || t.solo || LINK.up(p, t).some(l => l.solo)),
+  fed: (p, l) => p.tracks.some(t => t.out === l.id) || !!p.links?.some(t => t.out === l.id),
+  fix(p) {
+    const n = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d, ids = new Set(p.tracks.map(t => t.id)); if (p.links != null) { p.links = (Array.isArray(p.links) ? p.links : []).filter(l => l && /^[a-z0-9]{1,40}$/i.test(l.id) && !ids.has(l.id) && ids.add(l.id)).slice(0, 24).map(l => { const o = { ...LINK.mk(String(l.name || 'Linked').slice(0, 40), /^#[0-9a-f]{6}$/i.test(l.color) ? l.color : '#6fc3ee'), id: l.id }; for (const k in LINK.R) if (k in l) o[k] = n(l[k], ...LINK.R[k]); o.mute = !!l.mute; o.solo = !!l.solo; o.chain = fxClean(l.chain).filter(i => i.k !== 'tune'); for (const k of ['fx', 'pre', 'out']) if (typeof l[k] === 'string') o[k] = l[k].slice(0, 40); if (l.lv != null) o.lv = l.lv; if (l.also) o.also = true; return o; }); if (!p.links.length) delete p.links; }
+    for (const t of [...p.tracks, ...p.links || []]) if (t.out != null && (!LINK.get(p, t.out) || LINK.loops(p, t, LINK.get(p, t.out)))) delete t.out; for (const t of [...p.tracks, ...p.links || []]) { if (!t.out) { delete t.lv; delete t.also; } else { if (t.lv != null) t.lv = n(t.lv, 0, 1.25, 1); if (t.also) t.also = true; else delete t.also; } }
+    if (p.rack != null) { p.rack = fxClean(p.rack).filter(i => i.k !== 'tune'); if (!p.rack.length) delete p.rack; } return p;
+  },
+  R: { vol: [0, 1.4, .8], pan: [-1, 1, 0], lo: [-15, 15, 0], mid: [-15, 15, 0], hi: [-15, 15, 0], cut: [0, 1, 1], low: [0, 1, 0], drive: [0, 1, 0], comp: [0, 1, 0], rev: [0, 1, 0], dly: [0, 1, 0], duck: [0, 1, 0], wide: [0, 1, 0], blend: [0, 1, 1], lof: [40, 800, 160], mif: [100, 8000, 1100], miq: [.2, 8, .8], m2: [-15, 15, 0], m2f: [400, 14000, 3000], m2q: [.2, 8, 1], hif: [1500, 16000, 5500], cx: [0, 1, 0], cth: [-60, 0, -20], cra: [1, 20, 3], cat: [.5, 100, 6], cre: [20, 1000, 160], cmk: [-6, 18, 0] }
+};
 class Graph {
   constructor(ctx, proj, dest) {
     this.ctx = ctx; this.ch = new Map(); this.live = new Set(); this.audio = new Set(); this.choke = {}; this.mono = {};
     const G = (v = 1) => { const g = ctx.createGain(); g.gain.value = v; return g; }; this.G = G;
     this.master = G(proj.vol); const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 3; lim.ratio.value = 14; lim.attack.value = .003; lim.release.value = .12;
     const cl = ctx.createWaveShaper(); cl.curve = ceiling; this.an = ctx.createAnalyser(); this.an.fftSize = 1024;
-    this.lim = lim; this.cl = cl; this.mon = G(); this.mch = new Chain(ctx, G); this.master.connect(this.mch.in); this.mch.out.connect(lim).connect(cl).connect(this.an).connect(this.mon).connect(dest);
+    this.lim = lim; this.cl = cl; this.mon = G(); this.gate = G(); this.rk = new Chain(ctx, G); this.rk.own = { id: 'song', name: 'Song' }; this.mch = new Chain(ctx, G); this.master.connect(this.rk.in); this.rk.out.connect(this.mch.in); this.mch.out.connect(lim).connect(cl).connect(this.an).connect(this.gate).connect(this.mon).connect(dest);
     this.revIn = G(); this.conv = ctx.createConvolver(); this.conv.normalize = false; const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 220; this.revIn.connect(hp).connect(this.conv).connect(this.master);
     this.dlyIn = G(); const l = ctx.createDelay(3), r = ctx.createDelay(3), fb = G(), lp = ctx.createBiquadFilter(), pl = ctx.createStereoPanner(), pr = ctx.createStereoPanner(); lp.type = 'lowpass'; lp.frequency.value = 3800; pl.pan.value = -.7; pr.pan.value = .7;
     this.dlyIn.connect(l); l.connect(pl).connect(this.master); l.connect(r); r.connect(pr).connect(this.master); r.connect(lp).connect(fb).connect(l); Object.assign(this, { dl: l, dr: r, fb });
@@ -267,30 +286,53 @@ class Graph {
   sync(proj, now) {
     this.proj = proj; this.set(this.master.gain, proj.vol, now);
     /* Mastering replaces the safety limiter with its own chain. `raw` is the bare mix, used to measure it. */
-    const own = proj.raw || proj.master?.on; if (this.own !== own) { this.own = own; this.lim.threshold.value = own ? 0 : -4; this.lim.ratio.value = own ? 1 : 14; this.lim.knee.value = own ? 0 : 3; this.cl.curve = own ? null : ceiling; } this.mch.sync(proj.raw ? [] : masterList(proj.master), 1, proj.bpm, now);
+    const own = proj.raw || proj.master?.on; if (this.own !== own) { this.own = own; this.lim.threshold.value = own ? 0 : -4; this.lim.ratio.value = own ? 1 : 14; this.lim.knee.value = own ? 0 : 3; this.cl.curve = own ? null : ceiling; } this.rk.sync(proj.rack, 1, proj.bpm, now); this.mch.sync(proj.raw ? [] : masterList(proj.master), 1, proj.bpm, now);
     if (this.revSize !== proj.rev) { this.revSize = proj.rev; this.conv.buffer = impulse(proj.rev); }
     const d = 60 / proj.bpm * proj.dly; this.set(this.dl.delayTime, Math.min(3, d), now); this.set(this.dr.delayTime, Math.min(3, d), now); this.set(this.fb.gain, proj.dfb, now);
-    const solo = proj.tracks.some(t => t.solo);
-    for (const t of proj.tracks) {
+    const all = [...proj.tracks, ...proj.links || []], solo = all.some(t => t.solo);
+    for (const t of all) {
       let c = this.ch.get(t.id), fresh = now;
       if (!c) {
         fresh = true; const x = this.ctx, bq = (type, f, q) => { const b = x.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; return b; };
-        c = { in: this.G(), sat: x.createWaveShaper(), hp: bq('highpass', 10, .7), wl: x.createDelay(.1), wr: x.createDelay(.1), wg: this.G(0), lo: bq('lowshelf', 160), mid: bq('peaking', 1100, .8), m2: bq('peaking', 3000, 1), hi: bq('highshelf', 5500), cut: bq('lowpass', 20000, .7), comp: x.createDynamicsCompressor(), vol: this.G(), duck: this.G(), pan: x.createStereoPanner(), rev: this.G(0), dly: this.G(0), an: x.createAnalyser() };
+        c = { in: this.G(), hub: this.G(), own: this.G(), sat: x.createWaveShaper(), hp: bq('highpass', 10, .7), wl: x.createDelay(.1), wr: x.createDelay(.1), wg: this.G(0), lo: bq('lowshelf', 160), mid: bq('peaking', 1100, .8), m2: bq('peaking', 3000, 1), hi: bq('highshelf', 5500), cut: bq('lowpass', 20000, .7), comp: x.createDynamicsCompressor(), vol: this.G(), duck: this.G(), pan: x.createStereoPanner(), post: this.G(), rev: this.G(0), dly: this.G(0), an: x.createAnalyser() };
         c.comp.attack.value = .006; c.comp.release.value = .16; c.comp.knee.value = 8; c.an.fftSize = 512;
         c.wl.delayTime.value = .013; c.wr.delayTime.value = .021; const pL = x.createStereoPanner(), pR = x.createStereoPanner(); pL.pan.value = -1; pR.pan.value = 1; c.duck.connect(c.wg); c.wg.connect(c.wl).connect(pL).connect(c.pan); c.wg.connect(c.wr).connect(pR).connect(c.pan);
-        if (t.type === 'audio') { c.chain = new Chain(x, this.G); c.in.connect(c.chain.in); c.chain.out.connect(c.sat); } else c.in.connect(c.sat); c.sat.connect(c.hp).connect(c.lo).connect(c.mid).connect(c.m2).connect(c.hi).connect(c.cut).connect(c.comp).connect(c.vol).connect(c.duck).connect(c.pan); c.pan.connect(this.master); c.pan.connect(c.an); c.pan.connect(c.rev).connect(this.revIn); c.pan.connect(c.dly).connect(this.dlyIn); this.ch.set(t.id, c);
+        c.in.connect(c.own).connect(c.hub).connect(c.sat); c.sat.connect(c.hp).connect(c.lo).connect(c.mid).connect(c.m2).connect(c.hi).connect(c.cut).connect(c.comp).connect(c.vol).connect(c.duck).connect(c.pan); c.pan.connect(c.post); c.pan.connect(c.an); c.rev.connect(this.revIn); c.dly.connect(this.dlyIn); this.ch.set(t.id, c);
       }
+      if (!c.chain && (t.type === 'audio' || t.chain?.length)) { c.chain = new Chain(this.ctx, this.G); c.chain.own = c; c.hub.disconnect(); c.hub.connect(c.chain.in); c.chain.out.connect(c.sat); } c.id = t.id; c.name = t.name;
       c.chain?.sync(t.chain, t.blend ?? 1, proj.bpm, fresh);
       const k = t.drive || 0; if (c.k !== k) { c.k = k; c.sat.curve = k ? satCurve(k * 8) : null; }
-      this.set(c.hp.frequency, t.low ? 40 * 2 ** (t.low * 4) : 10, fresh); this.set(c.wg.gain, (t.wide || 0) * .8, fresh); this.set(c.lo.gain, t.lo, fresh); this.set(c.mid.gain, t.mid, fresh); this.set(c.hi.gain, t.hi, fresh); this.set(c.m2.gain, t.m2 || 0, fresh);
-      this.set(c.lo.frequency, t.lof || 160, fresh); this.set(c.mid.frequency, t.mif || 1100, fresh); this.set(c.mid.Q, t.miq || .8, fresh); this.set(c.m2.frequency, t.m2f || 3000, fresh); this.set(c.m2.Q, t.m2q || 1, fresh); this.set(c.hi.frequency, t.hif || 5500, fresh); this.set(c.cut.frequency, 120 * 2 ** (t.cut * 7.4), fresh);
+      this.set(c.hp.frequency, t.low ? 40 * 2 ** (t.low * 4) : t.link ? 0 : 10, fresh); this.set(c.wg.gain, (t.wide || 0) * .8, fresh); this.set(c.lo.gain, t.lo, fresh); this.set(c.mid.gain, t.mid, fresh); this.set(c.hi.gain, t.hi, fresh); this.set(c.m2.gain, t.m2 || 0, fresh);
+      this.set(c.lo.frequency, t.lof || 160, fresh); this.set(c.mid.frequency, t.mif || 1100, fresh); this.set(c.mid.Q, t.miq || .8, fresh); this.set(c.m2.frequency, t.m2f || 3000, fresh); this.set(c.m2.Q, t.m2q || 1, fresh); this.set(c.hi.frequency, t.hif || 5500, fresh); this.set(c.cut.frequency, t.link && t.cut >= 1 ? this.ctx.sampleRate / 2 : 120 * 2 ** (t.cut * 7.4), fresh);
       const cx = !!t.cx; this.set(c.comp.threshold, cx ? t.cth : -34 * t.comp, fresh); this.set(c.comp.ratio, cx ? t.cra : 1 + 5 * t.comp, fresh); this.set(c.comp.attack, cx ? t.cat / 1000 : .006, fresh); this.set(c.comp.release, cx ? t.cre / 1000 : .16, fresh);
-      this.set(c.vol.gain, t.mute || (solo && !t.solo) ? 0 : t.vol ** 1.6 * 1.3 * busGain(proj, t) * (cx ? 10 ** (t.cmk / 20) : 1), fresh); this.set(c.pan.pan, t.pan, fresh); this.set(c.rev.gain, t.rev ** 1.5, fresh); this.set(c.dly.gain, t.dly ** 1.5, fresh);
+      this.set(c.vol.gain, !(t.link ? !t.mute : LINK.heard(proj, t, solo) || !t.mute && all.some(x => x.solo && LINK.up(proj, x).includes(t))) ? 0 : t.vol ** 1.6 * 1.3 * (t.link ? 1 : busGain(proj, t)) * (cx ? 10 ** (t.cmk / 20) : 1), fresh); this.set(c.pan.pan, t.pan, fresh); this.set(c.rev.gain, t.rev ** 1.5, fresh); this.set(c.dly.gain, t.dly ** 1.5, fresh);
     }
-    for (const [id, c] of this.ch) if (!proj.tracks.some(t => t.id === id)) { c.pan.disconnect(); c.chain?.end(); this.ch.delete(id); }
+    for (const [id, c] of this.ch) if (!all.some(t => t.id === id)) { c.pan.disconnect(); c.post.disconnect(); c.chain?.end(); this.ch.delete(id); }
+    if (this.want && this.units().some(u => !u.run)) this.flow(true); else this.wire();
+  }
+  units() { return [...this.ch.values()].map(c => c.chain).concat(this.rk).filter(Boolean).flatMap(c => c.units).filter(u => u.go); }
+  /* Joins every channel to where it plays: a linked track or the song. Installed plugins hold sound up for a moment,
+     so everything that isn't held up waits for them and the song stays together. */
+  wire() {
+    const p = this.proj, all = [...p.tracks, ...p.links || []], F = this.flowing, CMP = 264 / this.ctx.sampleRate, /* a channel's compressor looks this far ahead */ tot = new Map(), into = new Map(), fed = l => LINK.fed(p, l);
+    const late = l => { if (into.has(l.id)) return into.get(l.id); into.set(l.id, 0); const v = Math.max(0, ...all.filter(t => t.out === l.id && LINK.to(p, t)).map(sum)); into.set(l.id, v); return v; }, sum = t => { if (!tot.has(t.id)) tot.set(t.id, (fed(t) ? late(t) + CMP : 0) + (F ? this.ch.get(t.id).chain?.lat || 0 : 0)); return tot.get(t.id); };
+    const base = Math.max(0, ...all.map(sum)); this.lat = base + (F ? this.rk.lat : 0); this.rk.even(); this.base = base;
+    const D = (c, k, v) => { if (v > 1e-5 && !c[k]) { c[k] = this.ctx.createDelay(8); c.to = undefined; } if (c[k] && c[k].v !== v) c[k].delayTime.value = c[k].v = v; };
+    for (const t of all) {
+      const c = this.ch.get(t.id), l = LINK.to(p, t), d = l && this.ch.get(l.id); c.inl = fed(t) ? late(t) + CMP : 0; c.late = sum(t); c.chain?.even(); D(c, 'od', (d ? late(l) : base) - c.late); D(c, 'sd', base - c.late);
+      /* the channel's own clips wait for whatever plays into it */
+      if (c.inl > 1e-5 && !c.id2) { c.id2 = this.ctx.createDelay(8); c.own.disconnect(); c.own.connect(c.id2).connect(c.hub); } if (c.id2 && c.id2.v !== c.inl) c.id2.delayTime.value = c.id2.v = c.inl;
+      c.og ||= this.G(); this.set(c.og.gain, l ? t.lv ?? 1 : 1, c.to === undefined); const to = d ? d.hub : this.master, sig = d && t.also ? 1 : 0; if (c.to === to && c.also === sig) continue; c.to = to; c.also = sig; c.post.disconnect(); c.od?.disconnect(); c.sd?.disconnect(); c.og.disconnect(); (c.od ? c.post.connect(c.od) : c.post).connect(c.og).connect(to); const s = c.sd ? c.post.connect(c.sd) : c.post; s.connect(c.rev); s.connect(c.dly); if (sig) s.connect(this.master);
+    }
+  }
+  /* Installed plugins only work while the song plays. The rest of the time sound passes straight through, so keys and the mic stay quick. */
+  flow(on, from) {
+    clearTimeout(this.ft); this.want = on; const g = this.gate.gain, t = this.ctx.currentTime, up = at => { g.setValueAtTime(0, at); g.linearRampToValueAtTime(1, at + .006); }, again = () => { for (const c of [...this.ch.values()].map(c => c.chain).concat(this.rk)) if (c) c.t0 = null; this.wire(); };
+    if (on) { const us = this.units(); if (!us.length) { if (this.flowing) { this.flowing = false; again(); } return; } this.flowing = true; for (const u of us) u.go(); again(); g.cancelScheduledValues(t); g.setValueAtTime(0, t); return up(Math.max(t + .02, (from || t) + this.lat - .012)); }
+    if (!this.flowing) return; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + .005); this.ft = setTimeout(() => { this.flowing = false; for (const u of this.units()) u.off(); again(); up(this.ctx.currentTime + .02); }, 14);
   }
   keep(src, nodes, set = this.live) { const v = { src, nodes }; set.add(v); src[src.length - 1].onended = () => { set.delete(v); nodes.forEach(n => n.disconnect()); }; return v; }
-  duckAll(t) { for (const tr of this.proj.tracks) if (tr.duck) { const g = this.ch.get(tr.id)?.duck.gain; if (g) { g.setTargetAtTime(1 - tr.duck, t, .004); g.setTargetAtTime(1, t + .06, .07); } } }
+  duckAll(t) { for (const tr of this.proj.tracks) if (tr.duck) { const g = this.ch.get(tr.id)?.duck.gain; if (g) { const at = t + (this.ch.get(tr.id).late || 0); g.setTargetAtTime(1 - tr.duck, at, .004); g.setTargetAtTime(1, at + .06, .07); } } }
   pad(tr, i, t, vel) {
     const p = tr.pads[i], b = p && srcBuffer(p.src), c = this.ch.get(tr.id); if (!b || !c) return;
     const s = this.ctx.createBufferSource(), g = this.G(vel ** 1.4 * p.vol); s.buffer = b; s.playbackRate.value = 2 ** ((p.semi || 0) / 12); s.connect(g).connect(c.in);
@@ -342,14 +384,14 @@ class Graph {
     s.start(t, off * r, (dur + .004) * r); return this.keep([s], [s, g], this.audio);
   }
   /* Takes a track's channel out of the mixer while a finished copy plays instead, so its effects cost nothing. */
-  park(ids, on) { for (const [id, c] of this.ch) { const p = ids.has(id) && on; if (!!c.parked === p) continue; c.parked = p; c.pan.disconnect(); if (!p) { c.pan.connect(this.master); c.pan.connect(c.an); c.pan.connect(c.rev); c.pan.connect(c.dly); } } }
+  park(ids, on) { for (const [id, c] of this.ch) { const p = ids.has(id) && on; if (!!c.parked === p) continue; c.parked = p; c.pan.disconnect(); if (!p) { c.pan.connect(c.post); c.pan.connect(c.an); } } }
   stopSet(set, t) { for (const v of [...set]) { const g = v.nodes.find(n => n instanceof GainNode); for (const s of v.src) try { s.stop(t + .03); } catch { } if (g) { try { g.gain.cancelAndHoldAtTime ? g.gain.cancelAndHoldAtTime(t) : g.gain.cancelScheduledValues(t); } catch { } g.gain.setTargetAtTime(0, t, .006); } } }
   stopAll() { const t = this.ctx.currentTime; this.stopSet(this.live, t); this.stopSet(this.audio, t); this.mono = {}; this.choke = {}; for (const c of this.ch.values()) { c.duck.gain.cancelScheduledValues(t); c.duck.gain.setTargetAtTime(1, t, .01); } }
 }
 const swingAt = (proj, s) => Math.floor(s + 1e-6) % 2 ? proj.swing * .5 : 0;
 /* Schedule everything that starts in steps [a, b); step a sounds at time t. `fresh` also picks up audio clips already under way. */
 function schedule(g, proj, clips, a, b, t, stop, fresh) {
-  const sps = 15 / proj.bpm, by = new Map(proj.tracks.map(x => [x.id, x])); for (const c of g.ch.values()) c.chain?.anchor(t - a * sps, t);
+  const sps = 15 / proj.bpm, by = new Map(proj.tracks.map(x => [x.id, x])); for (const c of g.ch.values()) c.chain?.anchor(t - a * sps + (c.inl || 0), t); g.rk?.anchor(t - a * sps + (g.flowing ? g.base : 0), t);
   for (const c of clips) {
     const tr = by.get(c.track); if (!tr || c.mute || c.track === g.skip || g.vst?.has(c.track) || c.start >= b || c.start + c.len <= a) continue;
     if (tr.type === 'audio') { if (c.start >= a || fresh) { const f = Math.max(a, c.start); g.clip(tr, c, f, Math.min(c.start + c.len, stop), t + (f - a) * sps, sps); } continue; }
@@ -366,14 +408,18 @@ const songEnd = proj => proj.clips.reduce((m, c) => Math.max(m, c.start + c.len)
 const LATENCY = .012;
 async function render(proj, from, to, tail, onProgress) {
   /* The mixer needs a moment to settle and its limiters delay the sound by 12 ms, so render a silent lead-in and trim both off. */
-  await prepAll(proj); const PRE = .3, sps = 15 / proj.bpm, dur = (to - from) * sps + tail, ctx = new OfflineAudioContext(2, Math.ceil((dur + PRE + .02) * SR), SR); if (proj.master?.on || proj.tracks.some(t => t.chain?.length)) await fxLoad(ctx); const vs = await VST.printAll(proj, from, to, tail), g = new Graph(ctx, proj, ctx.destination); g.vst = vs; for (const [id, b] of vs) { const s = ctx.createBufferSource(); s.buffer = b; s.connect(g.ch.get(id).in); s.start(PRE); }
-  const chunk = 8, n = Math.ceil((to - from) / chunk), part = i => schedule(g, proj, proj.clips, from + i * chunk, Math.min(to, from + (i + 1) * chunk), PRE + i * chunk * sps, to, i === 0);
-  part(0);
-  for (let i = 1; i < n; i++) {
-    if (ctx.suspend) ctx.suspend(PRE + i * chunk * sps - .06).then(() => { part(i); onProgress?.(i / n); ctx.resume(); }); else part(i);
-  }
-  const raw = await ctx.startRendering(), cut = Math.round((PRE + LATENCY) * SR), size = Math.ceil(dur * SR), out = new AudioBuffer({ length: size, numberOfChannels: 2, sampleRate: SR });
-  for (let c = 0; c < 2; c++) out.copyToChannel(raw.getChannelData(c).subarray(cut, cut + size), c); return out;
+  await prepAll(proj); const PRE = .3, sps = 15 / proj.bpm, dur = (to - from) * sps + tail, size = Math.ceil((dur + PRE + .02 + (proj.links?.length || 0) * .006) * SR), vs = await VST.printAll(proj, from, to, tail), steps = VST.steps(proj), done = new Map(), all = steps.length + 1; let late = 0;
+  /* Installed plugins in the middle of a chain: mix as far as each one, run that through the plugin, and carry on from there. */
+  const pass = async (taps, at) => {
+    const ctx = new OfflineAudioContext(taps ? taps.length * 2 : 2, size, SR); if (proj.master?.on || proj.rack?.length || [...proj.tracks, ...proj.links || []].some(t => t.chain?.length)) await fxLoad(ctx); let dest = ctx.destination;
+    if (taps) { dest = ctx.createGain(); const m = ctx.createChannelMerger(taps.length * 2); m.connect(ctx.destination); ctx.taps = new Map(taps.map((k, i) => [k, n => { const s = ctx.createChannelSplitter(2); n.connect(s); s.connect(m, 0, i * 2); s.connect(m, 1, i * 2 + 1); }])); } ctx.done = done;
+    const g = new Graph(ctx, proj, dest); g.vst = vs; for (const [id, b] of vs) { const s = ctx.createBufferSource(); s.buffer = b; s.connect(g.ch.get(id).in); s.start(PRE); }
+    const chunk = 8, n = Math.ceil((to - from) / chunk), part = i => schedule(g, proj, proj.clips, from + i * chunk, Math.min(to, from + (i + 1) * chunk), PRE + i * chunk * sps, to, i === 0); part(0);
+    for (let i = 1; i < n; i++) { if (ctx.suspend) ctx.suspend(PRE + i * chunk * sps - .06).then(() => { part(i); onProgress?.((at + i / n) / all); ctx.resume(); }); else part(i); } late = g.lat; return ctx.startRendering();
+  };
+  for (const [at, list] of steps.entries()) for (let i = 0; i < list.length; i += 12) { const some = list.slice(i, i + 12), b = await pass(some.map(s => s.key), at); for (const [j, s] of some.entries()) done.set(s.key, await VST.through(s, [b.getChannelData(j * 2), b.getChannelData(j * 2 + 1)], proj, from - PRE / sps)); }
+  const raw = await pass(null, all - 1), cut = Math.round((PRE + LATENCY + late) * SR), len = Math.ceil(dur * SR), out = new AudioBuffer({ length: len, numberOfChannels: 2, sampleRate: SR });
+  for (let c = 0; c < 2; c++) out.copyToChannel(raw.getChannelData(c).subarray(cut, cut + len), c); return out;
 }
 function wavBytes(b) {
   const n = b.length, ch = [b.getChannelData(0), b.getChannelData(b.numberOfChannels > 1 ? 1 : 0)], v = new DataView(new ArrayBuffer(44 + n * 4)), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };

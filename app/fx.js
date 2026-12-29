@@ -115,6 +115,8 @@ const FXTYPES = {
   k7: { n: 'Ambience', g: 'Macros', t: 'Reverb', d: 'Scales from short room to long hall.', p: KNOB(30), build: combo(['reverb'], p => [{ t: p.a < 25 ? 'room' : p.a < 65 ? 'plate' : 'hall', s: Math.round((.4 + p.a * .05) * 5) / 5, pd: p.a * .5, to: 7500, lc: 220, mix: p.a * .55 }]) },
   k8: { n: 'Tempo Delay', g: 'Macros', t: 'Tempo-synced', d: 'Tempo-synced delay with feedback and level linked.', p: KNOB(35), build: combo(['echo'], p => [{ n: .5, fb: 10 + p.a * .6, to: 4500, lc: 250, mix: p.a * .5 }]) },
   k9: { n: 'Drive', g: 'Macros', t: 'Distortion', d: 'Progressive distortion.', p: KNOB(35), build: combo(['dist'], p => [{ a: p.a, to: 6500, out: -3, mix: 20 + p.a * .75 }]) },
+  /* A plugin installed on the computer. vst.js runs it; neighbours in the list run together. */
+  vst: { n: 'Installed plugin', s: 'Plugin', g: '', t: 'VST3', d: 'A plugin installed on this computer.', p: [], hid: true, build: () => null },
   k10: { n: 'Lo-Fi', g: 'Macros', t: 'Distortion', d: 'Bandwidth, bit-depth and pitch-stability reduction.', p: KNOB(50), build: combo(['filt', 'crush', 'vib'], p => [{ lo: 40 + p.a * 2.5, hi: 18000 * 2 ** (-p.a / 38) }, { b: 14 - p.a * .06, sr: 36000 * 2 ** (-p.a / 50), mix: p.a * .7 }, { r: .8, dp: p.a * .2 }]) },
 };
 const FXSECTIONS = [['Recommended', 'Essential processing for lead vocals.'], ['Macros', 'Single-control chains for fast results.'], ['Restoration', 'Noise, hum, plosive and sibilance control.'], ['Pitch', 'Correction, transposition and harmony.'], ['Dynamics', 'Compression, limiting and envelope control.'], ['EQ and Filter', 'Tonal shaping and filtering.'], ['Reverb', 'Rooms, plates, halls and special algorithms.'], ['Delay', 'Tempo-synced and free-running delays.'], ['Modulation', 'Chorus, flanger, phaser and amplitude effects.'], ['Stereo', 'Width, doubling and panning.'], ['Distortion', 'Saturation, clipping and bandwidth reduction.'], ['Amps and Cabinets', 'Amplifier, speaker and microphone modeling.']];
@@ -123,7 +125,9 @@ const FXALT = { tune: 'auto-tune pitch correction', pitch: 'deep voice high voic
 const FXBEST = ['tune', 'comp', 'deess', 'gate', 'eq3', 'filt', 'enh', 'reverb', 'echo', 'double', 'duck', 'warm'];
 const fxStart = k => Object.fromEntries(FXTYPES[k].p.map(c => [c[0], Array.isArray(c[2]) ? c[3] : c[5]]));
 /* Fills in missing settings and pulls anything out of range back in, so shared or old presets can't break the mixer. */
-const fxClean = list => (Array.isArray(list) ? list : []).filter(i => i && Object.hasOwn(FXTYPES, i.k)).slice(0, 24).map(i => ({ k: i.k, on: i.on !== false, ...(i.k === 'ir' && /^s[a-z0-9]{3,20}$/.test(i.src) ? { src: i.src } : {}), p: Object.fromEntries(FXTYPES[i.k].p.map(c => { const v = i.p?.[c[0]]; if (Array.isArray(c[2])) return [c[0], c[2].some(o => o[0] === v) ? v : c[3]]; return [c[0], Number.isFinite(v) ? Math.min(c[3], Math.max(c[2], v)) : c[5]]; })) }));
+const fxClean = list => (Array.isArray(list) ? list : []).filter(i => i && Object.hasOwn(FXTYPES, i.k) && (i.k !== 'vst' || VST.clean(i))).slice(0, 24).map(i => ({ k: i.k, on: i.on !== false, ...(i.k === 'vst' ? VST.clean(i) : {}), ...(Number.isFinite(i.w) ? { w: Math.min(1, Math.max(0, i.w)) } : {}), ...(i.k === 'ir' && /^s[a-z0-9]{3,20}$/.test(i.src) ? { src: i.src } : {}), p: Object.fromEntries(FXTYPES[i.k].p.map(c => { const v = i.p?.[c[0]]; if (Array.isArray(c[2])) return [c[0], c[2].some(o => o[0] === v) ? v : c[3]]; return [c[0], Number.isFinite(v) ? Math.min(c[3], Math.max(c[2], v)) : c[5]]; })) }));
+/* What to call one effect in a list. */
+const fxName = (i, long) => i.k === 'vst' ? i.name : long ? FXTYPES[i.k].n : FXTYPES[i.k].s || FXTYPES[i.k].n;
 const fx = (k, p = {}, on = true) => ({ k, on, p: { ...fxStart(k), ...p } });
 const chainTune = t => { const i = t?.chain?.find(i => i.k === 'tune' && i.on); return i && i.p.amt ? { amt: i.p.amt / 100, spd: i.p.spd / 100 } : null; };
 
@@ -165,7 +169,9 @@ function room(type, sec, bright) {
 /* The worklet must be loaded into each audio context before its effects can run. */
 const fxLoad = async x => { if (x.fxOk != null) return x.fxOk; try { await x.audioWorklet.addModule('fx-worklet.js'); x.fxOk = true; } catch (e) { console.warn('effects', e); x.fxOk = false; } return x.fxOk; };
 class Chain {
-  constructor(x, G) { this.x = x; this.G = G; this.in = G(); this.out = G(); this.dry = G(0); this.wet = G(1); this.in.connect(this.dry).connect(this.out); this.wet.connect(this.out); this.units = []; this.sig = null; }
+  constructor(x, G) { this.x = x; this.G = G; this.in = G(); this.out = G(); this.dry = G(0); this.wet = G(1); this.dl = null; this.in.connect(this.dry).connect(this.out); this.wet.connect(this.out); this.units = []; this.sig = null; }
+  /* The clean side of Blend waits as long as the plugins take. */
+  even() { const v = this.lat; if (!this.dl) { if (!v) return; this.dl = this.x.createDelay(8); this.dry.disconnect(); this.dry.connect(this.dl).connect(this.out); } this.dl.delayTime.value = v; }
   kit() {
     const x = this.x, G = this.G, k = { G, bq: (t, f, q) => { const b = x.createBiquadFilter(); b.type = t; b.frequency.value = f; if (q != null) b.Q.value = q; return b; }, pan: v => { const p = x.createStereoPanner(); p.pan.value = v; return p; },
       lfo: hz => { const o = x.createOscillator(), g = G(0); o.frequency.value = hz; o.connect(g); o.start(); return { o, g, end: () => { try { o.stop(); } catch { } } }; },
@@ -175,13 +181,17 @@ class Chain {
       echo: pp => k.wet((i, o) => { const a = x.createDelay(3), b = x.createDelay(3), h = k.bq('highpass', 250, 0), l = k.bq('lowpass', 4500, 0), fb = G(0); i.connect(h); if (pp) { const m = G(), pa = k.pan(-.85), pb = k.pan(.85); m.channelCount = 1; m.channelCountMode = 'explicit'; h.connect(m).connect(a).connect(pa).connect(o); a.connect(b).connect(pb).connect(o); b.connect(l).connect(fb).connect(a); } else { h.connect(a).connect(o); a.connect(l).connect(fb).connect(a); } return (p, s, now, bt) => { const t = Math.min(2.9, p.n ? p.n * bt : p.ms / 1000); s(a.delayTime, t); s(b.delayTime, t); s(h.frequency, p.lc); s(l.frequency, p.to); s(fb.gain, p.fb / 100); }; }) };
     return k;
   }
+  /* Installed plugins that sit next to each other become one unit. A slot with its own mix knob (i.w) gets a clean path beside it. */
   sync(list, blend, bpm, now) {
-    const s = (p, v) => { if (now || this.fresh) p.value = v; else p.setTargetAtTime(v, this.x.currentTime, .015); }, live = (list || []).filter(i => i.on && (FXTYPES[i.k] || MASTERFX[i.k])?.build), sig = live.map(i => i.k).join() + '|' + !!this.x.fxOk; this.fresh = false;
-    if (sig !== this.sig) { this.sig = sig; this.fresh = true; this.clear(); const k = this.kit(); let p = this.in; for (const i of live) { const u = (FXTYPES[i.k] || MASTERFX[i.k]).build(this.x, k); p.connect(u.in); p = u.out; this.units.push(u); } p.connect(this.wet); this.last = p; if (this.t0 != null) this.anchor(this.t0, 0, true); }
-    live.forEach((i, n) => this.units[n].set(i.src ? { ...i.p, src: i.src } : i.p, s, now || this.fresh, 60 / bpm)); this.fresh = false; s(this.wet.gain, blend); s(this.dry.gain, live.length ? 1 - blend : 0); if (!live.length) s(this.wet.gain, 1);
+    const s = (p, v) => { if (now || this.fresh) p.value = v; else p.setTargetAtTime(v, this.x.currentTime, .015); }, live = []; for (const i of list || []) { if (!i.on) continue; if (i.k === 'vst') { if (!VST.can(this.x, i)) continue; const l = live.at(-1); if (l?.k === 'vst') l.items.push(i); else live.push({ k: 'vst', items: [i] }); } else if ((FXTYPES[i.k] || MASTERFX[i.k])?.build) live.push(i); }
+    const sig = live.map(i => i.k === 'vst' ? 'vst:' + i.items.map(q => q.id + q.uid) : i.k + (i.w != null ? '~' : '')).join() + '|' + !!this.x.fxOk; this.fresh = false;
+    if (sig !== this.sig) { this.sig = sig; this.fresh = true; this.clear(); const k = this.kit(); let p = this.in; for (const i of live) { let u = i.k === 'vst' ? VST.insert(this, i.items) : (FXTYPES[i.k] || MASTERFX[i.k]).build(this.x, k); if (i.w != null && i.k !== 'vst') { const a = this.G(), o = this.G(), d = this.G(0), w = this.G(), z = u; a.connect(d).connect(o); a.connect(z.in); z.out.connect(w).connect(o); u = { in: a, out: o, subs: [z], d, w, set: (...v) => z.set(...v), end: () => { z.end?.(); z.out.disconnect(); } }; } p.connect(u.in); p = u.out; this.units.push(u); } p.connect(this.wet); this.last = p; if (this.t0 != null) this.anchor(this.t0, 0, true); this.onbuild?.(); }
+    live.forEach((i, n) => { const u = this.units[n]; if (i.k === 'vst') return u.set(i.items); if (u.w) { s(u.w.gain, i.w); s(u.d.gain, 1 - i.w); } u.set(i.src ? { ...i.p, src: i.src } : i.p, s, now || this.fresh, 60 / bpm); }); this.fresh = false; s(this.wet.gain, blend); s(this.dry.gain, live.length ? 1 - blend : 0); if (!live.length) s(this.wet.gain, 1);
   }
+  /* How late the sound comes out, in seconds, because of installed plugins. */
+  get lat() { return this.units.reduce((a, u) => a + (u.lat || 0), 0); }
   clear() { if (this.last) { this.in.disconnect(); this.last.disconnect(); this.in.connect(this.dry); } for (const u of this.units) { u.end?.(); u.out.disconnect(); } this.units = []; }
-  anchor(t0, at, force) { if (!force && Math.abs(t0 - (this.t0 ?? 1e9)) < .001) return; this.t0 = t0; const go = u => { u.subs?.forEach(go); u.node?.parameters.get('t0').setValueAtTime(t0, Math.max(at, 0)); }; this.units.forEach(go); }
+  anchor(t0, at, force) { if (!force && Math.abs(t0 - (this.t0 ?? 1e9)) < .001) return; this.t0 = t0; let late = 0; const go = u => { u.subs?.forEach(go); u.node?.parameters.get('t0').setValueAtTime(t0 + late, Math.max(at, 0)); }; for (const u of this.units) { go(u); late += u.lat || 0; } }
   end() { this.clear(); this.in.disconnect(); this.dry.disconnect(); this.wet.disconnect(); this.out.disconnect(); }
 }
 /* One line on each built-in preset */
