@@ -1,11 +1,14 @@
 'use strict';
 /* What each version of Cato needs from the device it runs on. */
-window.CATO_STUDIO = true; window.CATO_VERSION = '1.1.1'; window.BB_LAME = 'lame.min.js';
+window.CATO_STUDIO = true; window.CATO_VERSION = '1.2.0'; window.BB_LAME = 'lame.min.js';
 /* Where accounts live. The key is meant to be public: the server's own rules decide who can see what. */
 window.CATO_CLOUD = { url: 'https://bvimdexvnpdpztkelnbf.supabase.co', key: 'sb_publishable_pHR64zkIGX3Hx1zoyt6B2w_lm5KDlgC' };
 {
   /* iPhones play web audio through the ringer switch unless the app says it is a music app. */
-  const ses = navigator.audioSession, md = navigator.mediaDevices; if (ses) { try { ses.type = 'playback'; } catch { } if (md?.getUserMedia) { const real = md.getUserMedia.bind(md); md.getUserMedia = async c => { try { ses.type = 'play-and-record'; } catch { } return real(c); }; } }
+  const ses = navigator.audioSession, md = navigator.mediaDevices; if (ses) { try { ses.type = 'playback'; } catch { } if (md?.getUserMedia) { const real = md.getUserMedia.bind(md), live = new Set(), rest = () => setTimeout(() => { for (const t of live) if (t.readyState === 'ended') live.delete(t); if (!live.size) try { ses.type = 'playback'; } catch { } }, 400);
+      /* Once the mic is let go, sound goes back to the loud speaker and full quality. */
+      window.CATO_MIC = st => { for (const t of st.getAudioTracks()) { if (live.has(t)) continue; live.add(t); const s = t.stop.bind(t); t.stop = () => { s(); rest(); }; t.addEventListener('ended', rest); } return st; };
+      md.getUserMedia = async c => { try { ses.type = 'play-and-record'; } catch { } try { return window.CATO_MIC(await real(c)); } catch (e) { rest(); throw e; } }; } }
   const cap = window.Capacitor; if (cap?.isNativePlatform?.()) {
     /* Phones have no download folder a web view can write to, so files go through the share sheet: Files, Messages, Drive and so on. */
     const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(b); });

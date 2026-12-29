@@ -107,3 +107,8 @@ class CatoFx extends AudioWorkletProcessor {
   }
 }
 registerProcessor('cato-fx', CatoFx);
+/* Copies the microphone out in small pieces while a take is recorded. The first message says when it started. */
+registerProcessor('cato-tap', class extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Int16Array(4096); this.n = 0; this.on = true; this.port.onmessage = () => { this.on = false; if (this.n) this.port.postMessage(this.b.slice(0, this.n)); this.n = 0; }; }
+  process([i]) { if (!this.on) return false; if (!this.said) { this.said = 1; this.port.postMessage({ t: currentTime }); } const a = i[0], c = i[1]; for (let k = 0; k < 128; k++) { const l = a ? a[k] : 0, r = c ? c[k] : l, v = Math.abs(l) > Math.abs(r) * 10 ? l : Math.abs(r) > Math.abs(l) * 10 ? r : (l + r) / 2; this.b[this.n++] = Math.max(-1, Math.min(1, v)) * 32767; if (this.n === 4096) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Int16Array(4096); this.n = 0; } } return true; }
+});

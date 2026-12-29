@@ -249,6 +249,8 @@ function impulseOf(sec) {
   const n = Math.ceil(sec * SR), ch = [0, 1].map(c => { const r = rng(900 + c), x = new Float32Array(n); let lp = 0; for (let i = 0; i < n; i++) { const t = i / n, k = .75 * (1 - t) ** 1.5 + .06; lp += k * (r() - lp); x[i] = lp * (1 - t) ** 2.6 * Math.min(1, i / 300); } return x; });
   let e = 0; for (const v of ch[0]) e += v * v; const g = 1 / Math.sqrt(e) * .8; ch.forEach(x => { for (let i = 0; i < n; i++) x[i] *= g; }); return toBuffer(...ch);
 }
+/* Two group faders sit between the tracks and the song: every vocal, and everything that makes up the beat. */
+const busOf = t => t.type === 'audio' && !t.beat ? 'vox' : 'beat', busGain = (p, t) => { const b = p.bus?.[busOf(t)]; return !b ? 1 : b.mute ? 0 : Math.min(4, Math.max(0, b.vol)) || 0; };
 class Graph {
   constructor(ctx, proj, dest) {
     this.ctx = ctx; this.ch = new Map(); this.live = new Set(); this.audio = new Set(); this.choke = {}; this.mono = {};
@@ -273,16 +275,17 @@ class Graph {
       let c = this.ch.get(t.id), fresh = now;
       if (!c) {
         fresh = true; const x = this.ctx, bq = (type, f, q) => { const b = x.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; return b; };
-        c = { in: this.G(), sat: x.createWaveShaper(), hp: bq('highpass', 10, .7), wl: x.createDelay(.1), wr: x.createDelay(.1), wg: this.G(0), lo: bq('lowshelf', 160), mid: bq('peaking', 1100, .8), hi: bq('highshelf', 5500), cut: bq('lowpass', 20000, .7), comp: x.createDynamicsCompressor(), vol: this.G(), duck: this.G(), pan: x.createStereoPanner(), rev: this.G(0), dly: this.G(0), an: x.createAnalyser() };
+        c = { in: this.G(), sat: x.createWaveShaper(), hp: bq('highpass', 10, .7), wl: x.createDelay(.1), wr: x.createDelay(.1), wg: this.G(0), lo: bq('lowshelf', 160), mid: bq('peaking', 1100, .8), m2: bq('peaking', 3000, 1), hi: bq('highshelf', 5500), cut: bq('lowpass', 20000, .7), comp: x.createDynamicsCompressor(), vol: this.G(), duck: this.G(), pan: x.createStereoPanner(), rev: this.G(0), dly: this.G(0), an: x.createAnalyser() };
         c.comp.attack.value = .006; c.comp.release.value = .16; c.comp.knee.value = 8; c.an.fftSize = 512;
         c.wl.delayTime.value = .013; c.wr.delayTime.value = .021; const pL = x.createStereoPanner(), pR = x.createStereoPanner(); pL.pan.value = -1; pR.pan.value = 1; c.duck.connect(c.wg); c.wg.connect(c.wl).connect(pL).connect(c.pan); c.wg.connect(c.wr).connect(pR).connect(c.pan);
-        if (t.type === 'audio') { c.chain = new Chain(x, this.G); c.in.connect(c.chain.in); c.chain.out.connect(c.sat); } else c.in.connect(c.sat); c.sat.connect(c.hp).connect(c.lo).connect(c.mid).connect(c.hi).connect(c.cut).connect(c.comp).connect(c.vol).connect(c.duck).connect(c.pan); c.pan.connect(this.master); c.pan.connect(c.an); c.pan.connect(c.rev).connect(this.revIn); c.pan.connect(c.dly).connect(this.dlyIn); this.ch.set(t.id, c);
+        if (t.type === 'audio') { c.chain = new Chain(x, this.G); c.in.connect(c.chain.in); c.chain.out.connect(c.sat); } else c.in.connect(c.sat); c.sat.connect(c.hp).connect(c.lo).connect(c.mid).connect(c.m2).connect(c.hi).connect(c.cut).connect(c.comp).connect(c.vol).connect(c.duck).connect(c.pan); c.pan.connect(this.master); c.pan.connect(c.an); c.pan.connect(c.rev).connect(this.revIn); c.pan.connect(c.dly).connect(this.dlyIn); this.ch.set(t.id, c);
       }
       c.chain?.sync(t.chain, t.blend ?? 1, proj.bpm, fresh);
       const k = t.drive || 0; if (c.k !== k) { c.k = k; c.sat.curve = k ? satCurve(k * 8) : null; }
-      this.set(c.hp.frequency, t.low ? 40 * 2 ** (t.low * 4) : 10, fresh); this.set(c.wg.gain, (t.wide || 0) * .8, fresh); this.set(c.lo.gain, t.lo, fresh); this.set(c.mid.gain, t.mid, fresh); this.set(c.hi.gain, t.hi, fresh); this.set(c.cut.frequency, 120 * 2 ** (t.cut * 7.4), fresh);
-      this.set(c.comp.threshold, -34 * t.comp, fresh); this.set(c.comp.ratio, 1 + 5 * t.comp, fresh);
-      this.set(c.vol.gain, t.mute || (solo && !t.solo) ? 0 : t.vol ** 1.6 * 1.3, fresh); this.set(c.pan.pan, t.pan, fresh); this.set(c.rev.gain, t.rev ** 1.5, fresh); this.set(c.dly.gain, t.dly ** 1.5, fresh);
+      this.set(c.hp.frequency, t.low ? 40 * 2 ** (t.low * 4) : 10, fresh); this.set(c.wg.gain, (t.wide || 0) * .8, fresh); this.set(c.lo.gain, t.lo, fresh); this.set(c.mid.gain, t.mid, fresh); this.set(c.hi.gain, t.hi, fresh); this.set(c.m2.gain, t.m2 || 0, fresh);
+      this.set(c.lo.frequency, t.lof || 160, fresh); this.set(c.mid.frequency, t.mif || 1100, fresh); this.set(c.mid.Q, t.miq || .8, fresh); this.set(c.m2.frequency, t.m2f || 3000, fresh); this.set(c.m2.Q, t.m2q || 1, fresh); this.set(c.hi.frequency, t.hif || 5500, fresh); this.set(c.cut.frequency, 120 * 2 ** (t.cut * 7.4), fresh);
+      const cx = !!t.cx; this.set(c.comp.threshold, cx ? t.cth : -34 * t.comp, fresh); this.set(c.comp.ratio, cx ? t.cra : 1 + 5 * t.comp, fresh); this.set(c.comp.attack, cx ? t.cat / 1000 : .006, fresh); this.set(c.comp.release, cx ? t.cre / 1000 : .16, fresh);
+      this.set(c.vol.gain, t.mute || (solo && !t.solo) ? 0 : t.vol ** 1.6 * 1.3 * busGain(proj, t) * (cx ? 10 ** (t.cmk / 20) : 1), fresh); this.set(c.pan.pan, t.pan, fresh); this.set(c.rev.gain, t.rev ** 1.5, fresh); this.set(c.dly.gain, t.dly ** 1.5, fresh);
     }
     for (const [id, c] of this.ch) if (!proj.tracks.some(t => t.id === id)) { c.pan.disconnect(); c.chain?.end(); this.ch.delete(id); }
   }
