@@ -397,21 +397,3 @@ async function mp3Blob(b, kbps, onProgress) {
   for (let i = 0, k = 0; i < L.length; i += N, k++) { const m = enc.encodeBuffer(to16(L, i), to16(R, i)); if (m.length) out.push(m); if (k % 150 === 0) { onProgress?.(i / L.length); await new Promise(r => setTimeout(r)); } }
   const m = enc.flush(); if (m.length) out.push(m); return new Blob(out, { type: 'audio/mpeg' });
 }
-
-/* ---------- MIDI file reader ---------- */
-function parseMidi(ab) {
-  const v = new DataView(ab); let p = 0; const u32 = () => (p += 4, v.getUint32(p - 4)), u16 = () => (p += 2, v.getUint16(p - 2)), u8 = () => v.getUint8(p++), vl = () => { let n = 0, b; do { b = u8(); n = n << 7 | b & 127; } while (b & 128); return n; };
-  if (u32() !== 0x4d546864) throw Error('not midi'); const hl = u32(); u16(); const nt = u16(), div = u16(); p = 8 + hl; if (div & 0x8000) throw Error('smpte'); let bpm = 0; const map = new Map();
-  for (let k = 0; k < nt && p < v.byteLength - 8; k++) {
-    if (u32() !== 0x4d54726b) break; const len = u32(), end = p + len; let t = 0, st = 0, name = ''; const on = {};
-    while (p < end) {
-      t += vl(); let b = v.getUint8(p); if (b & 128) { p++; if (b < 0xf0) st = b; } else b = st;
-      if (b === 0xff) { const ty = u8(), l = vl(); if (ty === 0x51 && !bpm) bpm = 6e7 / (v.getUint8(p) << 16 | v.getUint16(p + 1)); if (ty === 3) name = new TextDecoder().decode(new Uint8Array(ab, p, l)); p += l; continue; }
-      if (b >= 0xf0) { p += vl(); continue; }
-      const cmd = b >> 4, ch = b & 15, d1 = u8(), d2 = cmd === 12 || cmd === 13 ? 0 : u8(), key = ch * 128 + d1;
-      if (cmd === 9 && d2) (on[key] = on[key] || []).push([t, d2]); else if ((cmd === 8 || cmd === 9) && on[key]?.length) { const [s, vel] = on[key].shift(), id = k + ':' + ch; if (!map.has(id)) map.set(id, { ch, name, notes: [] }); map.get(id).notes.push({ p: d1, s: s * 4 / div, l: Math.max(.125, (t - s) * 4 / div), v: vel / 127 }); map.get(id).name = name || map.get(id).name; }
-    }
-    p = end;
-  }
-  return { bpm: bpm || 120, tracks: [...map.values()] };
-}
