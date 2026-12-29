@@ -59,5 +59,5 @@ dialog{border:0;border-radius:calc(22px*var(--rd));box-shadow:var(--lit),0 40px 
 @media(min-width:700px){.lks{grid-template-columns:repeat(6,1fr)}}@media(max-width:420px){.sro:has(.sg3){display:grid;gap:10px}.sg3{grid-auto-columns:1fr}.sg3 button{padding:0 4px}.sts .sro:has(.sg3)>*{width:100%}}
 .nws p{margin:0;color:var(--dim)}.sro>.sg3,.sro>.swt{flex:none}.sro.col>.swt{flex:auto}
 @media(max-width:640px){.crs{grid-template-columns:repeat(3,1fr);gap:10px}.cr:not(:first-child){padding:16px 14px;gap:14px}.cr:not(:first-child) small{display:none}.cr:not(:first-child) b{font-size:15px;line-height:1.2}}
-.mob .str .nm{height:42px;margin-top:5px}
+.mob .str .nm{flex:none;height:36px;margin-top:4px}.mob .str .nm small{line-height:13px}.mob .fdr{min-height:80px}
 [data-light="1"] .ce:not(.on,.multi){background:var(--k282b2f)}[data-light="1"] .ce.o:not(.on,.multi){background:var(--ln)}
