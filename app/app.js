@@ -200,15 +200,24 @@ async function wake2() {
 const playClips = () => { if (T.only && pat()) { const t = ownerOf(S.pat); if (t) return [{ track: t.id, pat: S.pat, start: 0, len: pat().len, off: 0 }]; } return P.clips; };
 const ownerOf = id => { const t = cur(); return t && t.type !== 'audio' ? t : track(P.clips.find(c => c.pat === id)?.track); };
 const bounds = () => T.only && pat() ? [0, pat().len] : P.loop.on ? [P.loop.a, P.loop.b] : null;
+const liveClips = () => fzOn.beat || fzOn.vox ? playClips().filter(c => !fzOn[isVox(c.track) ? 'vox' : 'beat']) : playClips();
+/* The page froze for a moment. Vocals already playing carry on by themselves, so leave them alone and move the song along to where they are.
+   Stopping and restarting them here is what made voices break up. */
+function catchUp(now, sps) {
+  const from = T.pos, to = from + (now - T.t) / sps, b = bounds(); T.t = now;
+  if (T.fresh) return g.stopSet(g.audio, ctx.currentTime);
+  if (b && to >= b[1]) { T.pos = b[0] + (to - b[1]) % (b[1] - b[0]); T.fresh = T.first = true; T.lap = (T.lap || 0) + 1; return g.stopSet(g.audio, ctx.currentTime); }
+  T.pos = to; schedule(g, P, liveClips().filter(c => c.smp && c.start >= from && c.start < to), to, to, now, b ? b[1] : Infinity, true);
+}
 function tick() {
   if (!T.on) return; { const on = !T.rec && !mon; if (g.want !== on) g.flow(on, T.t); } const hor = ctx.currentTime + (document.hidden ? 1.2 : .13), sps = 15 / P.bpm;
-  if (T.t < ctx.currentTime - .05) { T.t = ctx.currentTime + .02; T.fresh = true; g.stopSet(g.audio, ctx.currentTime); }
+  if (T.t < ctx.currentTime - .05) catchUp(ctx.currentTime + .02, sps);
   let guard = 0;
   while (T.t < hor - 1e-4 && guard++ < 400) {
     const b = bounds(); if (b && T.pos >= b[1] - 1e-6) { T.pos = b[0]; T.fresh = T.first = true; T.lap = (T.lap || 0) + 1; }
     const end = b ? b[1] : Infinity, next = Math.min(T.pos + (hor - T.t) / sps, end), stopAt = b ? b[1] : Infinity;
     VST.at(T.t, T.pos, sps); T.anchors.push({ t: T.t, pos: T.pos, sps }); if (T.anchors.length > 80) T.anchors.shift();
-    if (T.fresh) fzStart(b ? b[1] : Infinity); schedule(g, P, fzOn.beat || fzOn.vox ? playClips().filter(c => !fzOn[isVox(c.track) ? 'vox' : 'beat']) : playClips(), T.pos, next, T.t, stopAt, T.fresh); T.fresh = false;
+    if (T.fresh) fzStart(b ? b[1] : Infinity); schedule(g, P, liveClips(), T.pos, next, T.t, stopAt, T.fresh); T.fresh = false;
     if (T.click || T.rec) for (let k = Math.ceil(T.pos / 4 - 1e-6); k * 4 < next - 1e-9; k++) tock(T.t + (k * 4 - T.pos) * sps, k % 4 === 0);
     T.t += (next - T.pos) * sps; T.pos = next;
     if (!b && !T.rec && T.pos > songEnd(P) + 12) { setTimeout(() => { if (T.on) { stop(); seek(0); } }, 150); break; }
@@ -258,10 +267,16 @@ function seek(p) { p = Math.max(0, p); if (T.rec) return; if (T.on && !T.only) {
 /* ================= recording ================= */
 /* ---- the microphone: one way in, and a clear next step when it can't be opened ---- */
 const SITE = 'https://catoapp.github.io/app/';
+/* Simple mic mode is a second way in, for mics that come through silent. Phones that need it always need it. On a computer a silent take is
+   usually a muted mic, so there it only lasts until the page is closed. */
+const HANDY = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1; let micAlt = false;
+const micPlain = () => SET.v.plain || micAlt, setPlain = v => { if (HANDY) return SET.set('plain', v); micAlt = v; if (!v && SET.v.plain) SET.set('plain', false); };
+try { if (!localStorage.getItem('cato-mic2')) { localStorage.setItem('cato-mic2', '1'); if (!HANDY && SET.v.plain) SET.set('plain', false); } } catch { } /* older versions left it on for good */
 async function micOpen() {
   const md = navigator.mediaDevices, o = SET.v, raw = { echoCancellation: !!o.ec, noiseSuppression: !!o.ns, autoGainControl: false, ...(o.micId ? { deviceId: { ideal: o.micId } } : {}) }; if (o.mic === false) throw new DOMException('off', 'CatoMicOff'); if (!md?.getUserMedia) throw new DOMException('none', 'NotSupportedError');
   /* Clean, unprocessed sound first. Plenty of phones and headsets refuse that or are slow to let go of the mic, so then ask for less. */
-  const dev = o.micId ? { deviceId: { ideal: o.micId } } : {}; let st, why; for (const [ask, wait] of [...(o.plain ? [] : [[raw, 0], [raw, 350]]), [Object.keys(dev).length ? dev : true, 150], [true, 500]]) { if (wait) await nap(wait); try { st = await md.getUserMedia({ audio: ask }); break; } catch (e) { why ||= e; if (/NotAllowed|Security/.test(e?.name)) throw e; } }
+  const dev = o.micId ? { deviceId: { ideal: o.micId } } : {}, soft = { echoCancellation: true, noiseSuppression: !!o.ns, autoGainControl: false, ...dev }; /* asking for nothing makes Chrome clean the voice up like a phone call, which chops it, so that comes last */
+  let st, why; for (const [ask, wait] of [...(micPlain() ? [[soft, 0]] : [[raw, 0], [raw, 350], [soft, 150]]), [Object.keys(dev).length ? dev : true, 150], [true, 500]]) { if (wait) await nap(wait); try { st = await md.getUserMedia({ audio: ask }); break; } catch (e) { why ||= e; if (/NotAllowed|Security/.test(e?.name)) throw e; } }
   if (!st) throw why; if (!st.getAudioTracks().length) throw new DOMException('none', 'NotFoundError'); if (o.mic !== true) SET.set('mic', true); return st;
 }
 const inApp = () => /Instagram|FBAN|FBAV|musical_ly|BytedanceWebview|TikTok|Snapchat|Twitter|Line\//i.test(navigator.userAgent);
@@ -315,7 +330,7 @@ async function record1() {
     if (mr) try { mr.start(); } catch (e) { if (!r.tap) throw e; r.mr = null; }
     r.t0 = ctx.currentTime + .06 + d; countIn(r.t0); await play(d); r.t0 = T.anchors[0]?.t ?? r.t0; drawTop(); window.JAM?.rec(r, t);
     /* Say so straight away when nothing is coming in, not after a whole verse. */
-    const lvb = new Float32Array(512); let quiet = 0; r.watch = setInterval(() => { an.getFloatTimeDomainData(lvb); for (const v of lvb) r.top = Math.max(r.top, Math.abs(v)); if (T.rec === r && r.top < 1e-5 && ++quiet === (SET.v.ns || SET.v.plain ? 80 : 30)) { r.mute = 1; toast('No sound from your mic yet. Check that it isn’t muted.', 7000); } else if (r.mute && r.top > .002) { r.mute = 0; toast('There you are. Your mic is working.'); } }, 120);
+    const lvb = new Float32Array(512); let quiet = 0; r.watch = setInterval(() => { an.getFloatTimeDomainData(lvb); for (const v of lvb) r.top = Math.max(r.top, Math.abs(v)); if (T.rec === r && r.top < 1e-5 && ++quiet === (SET.v.ns || micPlain() ? 80 : 30)) { r.mute = 1; toast('No sound from your mic yet. Check that it isn’t muted.', 7000); } else if (r.mute && r.top > .002) { r.mute = 0; toast('There you are. Your mic is working.'); } }, 120);
   } catch (e) { if (r) clearInterval(r.watch); if (T.rec === r && r) { P.loop.on = r.loop; T.rec = null; } T.on = false; g && (g.skip = null, g.stopAll()); try { src?.disconnect(); } catch { } mc?.close().catch(() => { }); stayAwake(false); shut(); drawTop(); throw e; }
 }
 function pcmWav(list) { let n = 0; for (const a of list) n += a.length; const o = new Float32Array(n); let i = 0; for (const a of list) { for (let j = 0; j < a.length; j++) o[i + j] = a[j] / 32767; i += a.length; } return monoWav(o, ctx.sampleRate); }
@@ -326,12 +341,12 @@ async function keepTake(r, chunks, close) {
     if (chunks.length && !r.broke) try { let ab = await new Blob(chunks, { type: r.mr.mimeType }).arrayBuffer(); const b = await decode(ab.slice(0)), sd = oneSide(b); if (sd != null) ab = monoWav(b.getChannelData(sd), b.sampleRate); if (b.duration > .1) got = { ab, b, at: r.began }; } catch (e) { console.warn('take', e?.name); }
     /* the recorder's file can be cut short or come back silent while the plain copy is fine */
     if (r.pcm?.length) { const secs = r.pcm.reduce((n, a) => n + a.length, 0) / ctx.sampleRate; if (!got || got.at == null || got.b.duration < secs - 1.5 || takeLevel(got.b, 0).dead && r.top > .003) got = await plain() || got; }
-    if (!got) { toast('That take didn’t come through. Try recording again.', 6000); if (!SET.v.plain) SET.set('plain', true); return; }
+    if (!got) { toast('That take didn’t come through. Try recording again.', 6000); if (!micPlain()) setPlain(true); return; }
     const nudge = +(localStorage.getItem('bb-nudge') || 0) / 1000, id = await addSound(`${t.name} take ${1 + [...lib.values()].filter(x => x.name.startsWith(t.name + ' take')).length}`, got.ab);
     const lat = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + LATENCY + .01 + nudge + (g?.lat || 0), off = Math.max(0, r.t0 - got.at + lat), len = secToSteps(samples.get(id).buffer.duration - off); if (len < .5) return toast('That take was too short to keep.'); const lv = takeLevel(samples.get(id).buffer, off);
     let busy = 0; for (const c of P.clips) if (c.track === t.id && c.start < r.start + len && c.start + c.len > r.start) { c.mute = true; busy++; }
     const c = addAudioClip(id, t.id, r.start); c.mute = false; c.off = off; c.len = len; c.gain = lv.gain; c.nd = nudge * 1000; commit();
-    if (lv.dead) { const was = SET.v.plain; SET.set('plain', !was); modal('That take is silent', el('p', {}, 'Your mic opened but sent no sound. Cato has switched to a different mic mode, so try once more.'), el('p', {}, 'Still silent? Check that the mic isn’t muted, and unplug or disconnect headsets you aren’t using.'), btn('Record again', () => { dlg.close(); travel(-1); T.pos = r.start; record(); }, { className: 'b go' }), btn('Close', () => dlg.close())); }
+    if (lv.dead) { setPlain(!micPlain()); modal('That take is silent', el('p', {}, 'Your mic opened but sent no sound. Cato has switched to a different mic mode, so try once more.'), el('p', {}, 'Still silent? Check that the mic isn’t muted, and unplug or disconnect headsets you aren’t using.'), btn('Record again', () => { dlg.close(); travel(-1); T.pos = r.start; record(); }, { className: 'b go' }), btn('Close', () => dlg.close())); }
     else if (r.lost) toast('Your mic was disconnected, so recording stopped. Cato kept what you had.', 7000);
     else toast(busy ? 'New take on top. The old one is muted, not deleted.' : lv.gain > 1.5 ? 'Take added. Your mic was quiet, so Cato turned it up.' : !DELAY.done() ? (SET.v.easy ? 'Take added. Sounds late or early? Tap Fix timing.' : PH() ? 'Take added. Sounds late or early? Tap the three dots, then Mic delay.' : 'Take added. Sounds late or early? Open Tools, then Mic Delay.') : 'Take added.', 4000); if (chainTune(t)) cook(track(t.id));
   } catch (e) { console.error('take', e); toast("That recording couldn't be read. Try once more.", 6000); }
