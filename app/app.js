@@ -193,22 +193,31 @@ async function wake1() {
 }
 async function warm() { if (!wake.warm) { await nap(180); wake.warm = true; } } /* let the mixer settle so the first hit isn't quiet */
 async function wake2() {
-  if (!ctx) { ctx = new (window.AudioContext || webkitAudioContext)({ latencyHint: PH() ? 'balanced' : 'interactive', sampleRate: SR }); g = new Graph(ctx, P, ctx.destination); let mt; { const sa = g.stopAll; g.stopAll = function () { sa.call(g); g.flow(false); VST.halt(); fzOn.beat = fzOn.vox = false; g.park(new Set(), false); }; } g.onmiss = (c, t) => { prepClip(c, t, P).then(() => { clearTimeout(mt); mt = setTimeout(() => T.on && resync(), 30); }).catch(() => { }); }; const sy = g.sync; g.sync = function (p, now) { sy.call(g, p, now); monSync(); fzTouch(); }; if (!wake.drawn) { wake.drawn = 1; requestAnimationFrame(frame); } dispatchEvent(new Event('cato-engine')); }
+  if (!ctx) { ctx = new (window.AudioContext || webkitAudioContext)({ latencyHint: PH() ? 'balanced' : CROS ? .04 : 'interactive', sampleRate: SR }); g = new Graph(ctx, P, ctx.destination); let mt; { const sa = g.stopAll; g.stopAll = function () { sa.call(g); g.flow(false); VST.halt(); fzOn.beat = fzOn.vox = false; g.park(new Set(), false); }; } g.onmiss = (c, t) => { prepClip(c, t, P).then(() => { clearTimeout(mt); mt = setTimeout(() => T.on && resync(), 30); }).catch(() => { }); }; const sy = g.sync; g.sync = function (p, now) { sy.call(g, p, now); monSync(); fzTouch(); }; if (!wake.drawn) { wake.drawn = 1; requestAnimationFrame(frame); } dispatchEvent(new Event('cato-engine')); }
   if (ctx.fxOk == null) { if (!await fxLoad(ctx)) toast('Some vocal effects can’t run in this browser. Try updating it.', 6000); g.sync(P, true); }
   await useOut(ctx);
 }
 const playClips = () => { if (T.only && pat()) { const t = ownerOf(S.pat); if (t) return [{ track: t.id, pat: S.pat, start: 0, len: pat().len, off: 0 }]; } return P.clips; };
 const ownerOf = id => { const t = cur(); return t && t.type !== 'audio' ? t : track(P.clips.find(c => c.pat === id)?.track); };
 const bounds = () => T.only && pat() ? [0, pat().len] : P.loop.on ? [P.loop.a, P.loop.b] : null;
+const liveClips = () => fzOn.beat || fzOn.vox ? playClips().filter(c => !fzOn[isVox(c.track) ? 'vox' : 'beat']) : playClips();
+/* The page froze for a moment. Vocals already playing carry on by themselves, so leave them alone and move the song along to where they are.
+   Stopping and restarting them here is what made voices break up. */
+function catchUp(now, sps) {
+  const from = T.pos, to = from + (now - T.t) / sps, b = bounds(); T.t = now;
+  if (T.fresh) return g.stopSet(g.audio, ctx.currentTime);
+  if (b && to >= b[1]) { T.pos = b[0] + (to - b[1]) % (b[1] - b[0]); T.fresh = T.first = true; T.lap = (T.lap || 0) + 1; return g.stopSet(g.audio, ctx.currentTime); }
+  T.pos = to; schedule(g, P, liveClips().filter(c => c.smp && c.start >= from && c.start < to), to, to, now, b ? b[1] : Infinity, true);
+}
 function tick() {
   if (!T.on) return; { const on = !T.rec && !mon; if (g.want !== on) g.flow(on, T.t); } const hor = ctx.currentTime + (document.hidden ? 1.2 : .13), sps = 15 / P.bpm;
-  if (T.t < ctx.currentTime - .05) { T.t = ctx.currentTime + .02; T.fresh = true; g.stopSet(g.audio, ctx.currentTime); }
+  if (T.t < ctx.currentTime - .05) catchUp(ctx.currentTime + .02, sps);
   let guard = 0;
   while (T.t < hor - 1e-4 && guard++ < 400) {
     const b = bounds(); if (b && T.pos >= b[1] - 1e-6) { T.pos = b[0]; T.fresh = T.first = true; T.lap = (T.lap || 0) + 1; }
     const end = b ? b[1] : Infinity, next = Math.min(T.pos + (hor - T.t) / sps, end), stopAt = b ? b[1] : Infinity;
     VST.at(T.t, T.pos, sps); T.anchors.push({ t: T.t, pos: T.pos, sps }); if (T.anchors.length > 80) T.anchors.shift();
-    if (T.fresh) fzStart(b ? b[1] : Infinity); schedule(g, P, fzOn.beat || fzOn.vox ? playClips().filter(c => !fzOn[isVox(c.track) ? 'vox' : 'beat']) : playClips(), T.pos, next, T.t, stopAt, T.fresh); T.fresh = false;
+    if (T.fresh) fzStart(b ? b[1] : Infinity); schedule(g, P, liveClips(), T.pos, next, T.t, stopAt, T.fresh); T.fresh = false;
     if (T.click || T.rec) for (let k = Math.ceil(T.pos / 4 - 1e-6); k * 4 < next - 1e-9; k++) tock(T.t + (k * 4 - T.pos) * sps, k % 4 === 0);
     T.t += (next - T.pos) * sps; T.pos = next;
     if (!b && !T.rec && T.pos > songEnd(P) + 12) { setTimeout(() => { if (T.on) { stop(); seek(0); } }, 150); break; }
@@ -258,10 +267,17 @@ function seek(p) { p = Math.max(0, p); if (T.rec) return; if (T.on && !T.only) {
 /* ================= recording ================= */
 /* ---- the microphone: one way in, and a clear next step when it can't be opened ---- */
 const SITE = 'https://catoapp.github.io/app/';
+/* Three ways to open the mic: 0 is the clean sound, 1 is simple mode, 2 is however the browser likes it. A mic that comes through silent gets the
+   next one each time. The one that finally works is kept for that mic. Mode 1 has to be needed on two visits first, since a single silent take is often just a muted mic. */
+const HANDY = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, CROS = /CrOS/.test(navigator.userAgent);
+let micTry = null, micLast = 0, micSeen = false; const micKey = () => 'cato-micmode:' + (SET.v.micId || ''), micMode = () => { if (micTry != null) return micTry; let k = 0; try { k = +localStorage.getItem(micKey()) || 0; } catch { } return Math.max(SET.v.plain ? 1 : 0, k); };
+const micNext = () => { micTry = (micLast + 1) % 3; if (!micTry) { if (SET.v.plain) SET.set('plain', false); try { localStorage.removeItem(micKey()); } catch { } } }, micGood = () => { if (micTry == null || micTry !== micLast) return; try { if (micTry === 1 && !localStorage.getItem('cato-micsaw:' + micKey())) { localStorage.setItem('cato-micsaw:' + micKey(), '1'); micSeen = true; return; } if (micTry === 1 && micSeen) return; micTry ? localStorage.setItem(micKey(), micTry) : localStorage.removeItem(micKey()); } catch { } micTry = null; };
+try { if (!localStorage.getItem('cato-mic2')) { localStorage.setItem('cato-mic2', '1'); if (!HANDY && SET.v.plain) SET.set('plain', false); } } catch { } /* older versions left it on for good */
 async function micOpen() {
   const md = navigator.mediaDevices, o = SET.v, raw = { echoCancellation: !!o.ec, noiseSuppression: !!o.ns, autoGainControl: false, ...(o.micId ? { deviceId: { ideal: o.micId } } : {}) }; if (o.mic === false) throw new DOMException('off', 'CatoMicOff'); if (!md?.getUserMedia) throw new DOMException('none', 'NotSupportedError');
   /* Clean, unprocessed sound first. Plenty of phones and headsets refuse that or are slow to let go of the mic, so then ask for less. */
-  const dev = o.micId ? { deviceId: { ideal: o.micId } } : {}; let st, why; for (const [ask, wait] of [...(o.plain ? [] : [[raw, 0], [raw, 350]]), [Object.keys(dev).length ? dev : true, 150], [true, 500]]) { if (wait) await nap(wait); try { st = await md.getUserMedia({ audio: ask }); break; } catch (e) { why ||= e; if (/NotAllowed|Security/.test(e?.name)) throw e; } }
+  const dev = o.micId ? { deviceId: { ideal: o.micId } } : {}, soft = { echoCancellation: true, noiseSuppression: !!o.ns, autoGainControl: false, ...dev }; /* asking for nothing makes Chrome clean the voice up like a phone call, which chops it, so that comes last */
+  let st, why; const from = micMode(), any = Object.keys(dev).length ? dev : true; for (const [ask, wait, m] of [[raw, 0, 0], [raw, 350, 0], [soft, 150, 1], [any, 150, 2], [true, 500, 2]].filter(x => x[2] >= from)) { if (wait && why) await nap(wait); try { st = await md.getUserMedia({ audio: ask }); micLast = m; break; } catch (e) { why ||= e; if (/NotAllowed|Security/.test(e?.name)) throw e; } }
   if (!st) throw why; if (!st.getAudioTracks().length) throw new DOMException('none', 'NotFoundError'); if (o.mic !== true) SET.set('mic', true); return st;
 }
 const inApp = () => /Instagram|FBAN|FBAV|musical_ly|BytedanceWebview|TikTok|Snapchat|Twitter|Line\//i.test(navigator.userAgent);
@@ -282,7 +298,7 @@ function micHelp(e, again) {
 function oneSide(b) { if (b.numberOfChannels < 2) return null; const E = [0, 1].map(c => { const d = b.getChannelData(c); let s = 0; for (let i = 0; i < d.length; i += 3) s += d[i] * d[i]; return s; }), hi = E[0] >= E[1] ? 0 : 1; return E[hi] > 1e-7 * b.length / 3 && E[1 - hi] < E[hi] * .01 ? hi : null; }
 function monoWav(d, sr) { const v = new DataView(new ArrayBuffer(44 + d.length * 2)), w = (o, s) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, s.charCodeAt(i)); }; w(0, 'RIFF'); v.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, d.length * 2, true); for (let i = 0; i < d.length; i++) v.setInt16(44 + i * 2, clamp(d[i], -1, 1) * 32767, true); return v.buffer; }
 /* Phones and laptops hand over a very quiet raw signal. Turn the clip up so the beat doesn't bury it and the noise gate doesn't cut it. */
-function takeLevel(b, off) { const d = b.getChannelData(0), k = []; let top = 0; for (let i = Math.floor(off * b.sampleRate); i < d.length; i += 256) { let m = 0; for (let j = i; j < i + 256 && j < d.length; j++) m = Math.max(m, Math.abs(d[j])); k.push(m); if (m > top) top = m; } k.sort((x, y) => y - x); const pk = k[Math.floor(k.length * .01)] || 0; return { dead: top < .0015, gain: !SET.v.up || pk >= .22 || top < .0015 ? 1 : +Math.max(1, Math.min(40, .5 / pk, .97 / top)).toFixed(2) }; }
+function takeLevel(b, off) { const d = b.getChannelData(0), k = []; let top = 0; for (let i = Math.floor(off * b.sampleRate); i < d.length; i += 256) { let m = 0; for (let j = i; j < i + 256 && j < d.length; j++) m = Math.max(m, Math.abs(d[j])); k.push(m); if (m > top) top = m; } const hot = k.filter(m => m > .985).length; k.sort((x, y) => y - x); const pk = k[Math.floor(k.length * .01)] || 0; return { dead: top < .0015, hot: hot > 12 && hot > k.length * .004, gain: !SET.v.up || pk >= .22 || top < .0015 ? 1 : +Math.max(1, Math.min(40, .5 / pk, .97 / top)).toFixed(2) }; }
 
 const recSay = on => { const b = $('#rec'); b.classList.toggle('wait', !!on); if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); window.EASY?.draw(); };
 async function record() {
@@ -315,7 +331,7 @@ async function record1() {
     if (mr) try { mr.start(); } catch (e) { if (!r.tap) throw e; r.mr = null; }
     r.t0 = ctx.currentTime + .06 + d; countIn(r.t0); await play(d); r.t0 = T.anchors[0]?.t ?? r.t0; drawTop(); window.JAM?.rec(r, t);
     /* Say so straight away when nothing is coming in, not after a whole verse. */
-    const lvb = new Float32Array(512); let quiet = 0; r.watch = setInterval(() => { an.getFloatTimeDomainData(lvb); for (const v of lvb) r.top = Math.max(r.top, Math.abs(v)); if (T.rec === r && r.top < 1e-5 && ++quiet === (SET.v.ns || SET.v.plain ? 80 : 30)) { r.mute = 1; toast('No sound from your mic yet. Check that it isn’t muted.', 7000); } else if (r.mute && r.top > .002) { r.mute = 0; toast('There you are. Your mic is working.'); } }, 120);
+    const lvb = new Float32Array(512); let quiet = 0; r.watch = setInterval(() => { an.getFloatTimeDomainData(lvb); for (const v of lvb) r.top = Math.max(r.top, Math.abs(v)); if (T.rec === r && r.top < 1e-5 && ++quiet === (SET.v.ns || micLast ? 80 : 30)) { r.mute = 1; toast('No sound from your mic yet. Check that it isn’t muted.', 7000); } else if (r.mute && r.top > .002) { r.mute = 0; toast('There you are. Your mic is working.'); } }, 120);
   } catch (e) { if (r) clearInterval(r.watch); if (T.rec === r && r) { P.loop.on = r.loop; T.rec = null; } T.on = false; g && (g.skip = null, g.stopAll()); try { src?.disconnect(); } catch { } mc?.close().catch(() => { }); stayAwake(false); shut(); drawTop(); throw e; }
 }
 function pcmWav(list) { let n = 0; for (const a of list) n += a.length; const o = new Float32Array(n); let i = 0; for (const a of list) { for (let j = 0; j < a.length; j++) o[i + j] = a[j] / 32767; i += a.length; } return monoWav(o, ctx.sampleRate); }
@@ -326,13 +342,15 @@ async function keepTake(r, chunks, close) {
     if (chunks.length && !r.broke) try { let ab = await new Blob(chunks, { type: r.mr.mimeType }).arrayBuffer(); const b = await decode(ab.slice(0)), sd = oneSide(b); if (sd != null) ab = monoWav(b.getChannelData(sd), b.sampleRate); if (b.duration > .1) got = { ab, b, at: r.began }; } catch (e) { console.warn('take', e?.name); }
     /* the recorder's file can be cut short or come back silent while the plain copy is fine */
     if (r.pcm?.length) { const secs = r.pcm.reduce((n, a) => n + a.length, 0) / ctx.sampleRate; if (!got || got.at == null || got.b.duration < secs - 1.5 || takeLevel(got.b, 0).dead && r.top > .003) got = await plain() || got; }
-    if (!got) { toast('That take didn’t come through. Try recording again.', 6000); if (!SET.v.plain) SET.set('plain', true); return; }
+    if (!got) { toast('That take didn’t come through. Try recording again.', 6000); micNext(); return; }
     const nudge = +(localStorage.getItem('bb-nudge') || 0) / 1000, id = await addSound(`${t.name} take ${1 + [...lib.values()].filter(x => x.name.startsWith(t.name + ' take')).length}`, got.ab);
     const lat = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + LATENCY + .01 + nudge + (g?.lat || 0), off = Math.max(0, r.t0 - got.at + lat), len = secToSteps(samples.get(id).buffer.duration - off); if (len < .5) return toast('That take was too short to keep.'); const lv = takeLevel(samples.get(id).buffer, off);
     let busy = 0; for (const c of P.clips) if (c.track === t.id && c.start < r.start + len && c.start + c.len > r.start) { c.mute = true; busy++; }
     const c = addAudioClip(id, t.id, r.start); c.mute = false; c.off = off; c.len = len; c.gain = lv.gain; c.nd = nudge * 1000; commit();
-    if (lv.dead) { const was = SET.v.plain; SET.set('plain', !was); modal('That take is silent', el('p', {}, 'Your mic opened but sent no sound. Cato has switched to a different mic mode, so try once more.'), el('p', {}, 'Still silent? Check that the mic isn’t muted, and unplug or disconnect headsets you aren’t using.'), btn('Record again', () => { dlg.close(); travel(-1); T.pos = r.start; record(); }, { className: 'b go' }), btn('Close', () => dlg.close())); }
+    if (!lv.dead) micGood();
+    if (lv.dead) { micNext(); modal('That take is silent', el('p', {}, 'Your mic opened but sent no sound. Cato has switched to a different mic mode, so try once more.'), el('p', {}, 'Still silent? Check that the mic isn’t muted, and unplug or disconnect headsets you aren’t using.'), btn('Record again', () => { dlg.close(); travel(-1); T.pos = r.start; record(); }, { className: 'b go' }), btn('Close', () => dlg.close())); }
     else if (r.lost) toast('Your mic was disconnected, so recording stopped. Cato kept what you had.', 7000);
+    else if (lv.hot) toast('Your mic is too loud, so this take may crackle. ' + (CROS ? 'Click the clock, open the sound settings, turn your mic down to about 70%, then record again.' : 'Turn your mic down or move back a little, then record again.'), 10000);
     else toast(busy ? 'New take on top. The old one is muted, not deleted.' : lv.gain > 1.5 ? 'Take added. Your mic was quiet, so Cato turned it up.' : !DELAY.done() ? (SET.v.easy ? 'Take added. Sounds late or early? Tap Fix timing.' : PH() ? 'Take added. Sounds late or early? Tap the three dots, then Mic delay.' : 'Take added. Sounds late or early? Open Tools, then Mic Delay.') : 'Take added.', 4000); if (chainTune(t)) cook(track(t.id));
   } catch (e) { console.error('take', e); toast("That recording couldn't be read. Try once more.", 6000); }
 }
