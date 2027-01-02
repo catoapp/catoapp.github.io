@@ -1,8 +1,8 @@
 'use strict';
 /* What each version of Cato needs from the device it runs on. */
-window.CATO_STUDIO = true; window.CATO_VERSION = '1.5.0'; window.BB_LAME = 'lame.min.js';
+window.CATO_STUDIO = true; window.CATO_VERSION = '1.5.1'; window.BB_LAME = 'lame.min.js';
 /* Where accounts live. The key is meant to be public: the server's own rules decide who can see what. */
-window.CATO_CLOUD = { url: 'https://bvimdexvnpdpztkelnbf.supabase.co', key: 'sb_publishable_pHR64zkIGX3Hx1zoyt6B2w_lm5KDlgC' };
+window.CATO_CLOUD = { url: 'https://bvimdexvnpdpztkelnbf.supabase.co', key: 'sb_publishable_pHR64zkIGX3Hx1zoyt6B2w_lm5KDlgC', files: 'https://cato-files.catoapp.workers.dev' };
 {
   /* iPhones play web audio through the ringer switch unless the app says it is a music app. */
   const ses = navigator.audioSession, md = navigator.mediaDevices; if (ses) { try { ses.type = 'playback'; } catch { } if (md?.getUserMedia) { const real = md.getUserMedia.bind(md), live = new Set(), rest = () => setTimeout(() => { for (const t of live) if (t.readyState === 'ended') live.delete(t); if (!live.size) try { ses.type = 'playback'; } catch { } }, 400);
